@@ -234,3 +234,5 @@ data/shared/pred/
 __pycache__/
 *.pyc
 data/shared/features/
+
+data/raw/*/Img/*.jpg
