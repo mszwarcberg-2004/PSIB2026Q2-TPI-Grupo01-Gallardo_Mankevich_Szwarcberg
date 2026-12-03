@@ -236,3 +236,5 @@ __pycache__/
 data/shared/features/
 
 data/raw/*/Img/*.jpg
+# Recortes y máscaras del final (se generan con el código)
+data/final/

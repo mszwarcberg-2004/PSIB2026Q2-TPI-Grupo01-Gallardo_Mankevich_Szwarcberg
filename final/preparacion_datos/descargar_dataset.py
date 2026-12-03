@@ -4,8 +4,8 @@ Baja los archivos GT completos de los 33 pacientes y 3 de las 5 imágenes de cad
 elegidas al azar con semilla fija para que la selección sea reproducible.
 
 Uso, desde la raíz del repo:
-    python final/descargar_dataset.py
-    python final/descargar_dataset.py --listar     # muestra qué bajaría, sin bajar nada
+    python final/preparacion_datos/descargar_dataset.py
+    python final/preparacion_datos/descargar_dataset.py --listar     # muestra qué bajaría, sin bajar nada
 """
 
 import argparse
@@ -22,7 +22,7 @@ DESTINO = Path("data/raw")
 IMAGENES_POR_PACIENTE = 3
 SEMILLA = 42
 # Lista de las imágenes elegidas por el sorteo; la usa el final para saber qué imágenes procesar.
-CSV_SELECCION = Path("final/imagenes_final.csv")
+CSV_SELECCION = Path("final/preparacion_datos/imagenes_final.csv")
 
 
 def listar(url):
