@@ -9,6 +9,7 @@ Uso, desde la raíz del repo:
 """
 
 import argparse
+import csv
 import random
 import re
 import sys
@@ -20,6 +21,8 @@ BASE = ("https://data.lhncbc.nlm.nih.gov/public/Malaria/"
 DESTINO = Path("data/raw")
 IMAGENES_POR_PACIENTE = 3
 SEMILLA = 42
+# Lista de las imágenes elegidas por el sorteo; la usa el final para saber qué imágenes procesar.
+CSV_SELECCION = Path("final/imagenes_final.csv")
 
 
 def listar(url):
@@ -58,6 +61,7 @@ def main():
 
     rng = random.Random(SEMILLA)
     total_bajados = 0
+    seleccion = []  # una fila por cada imagen elegida
 
     for i, paciente in enumerate(pacientes, 1):
         url_paciente = f"{BASE}/{urllib.parse.quote(paciente)}"
@@ -69,6 +73,8 @@ def main():
         elegidas = sorted(rng.sample(imagenes, min(IMAGENES_POR_PACIENTE, len(imagenes))))
 
         print(f"[{i:2d}/{len(pacientes)}] {paciente}: {', '.join(elegidas)}")
+        for img in elegidas:
+            seleccion.append({"image_id": img, "patient_id": paciente})
         if args.listar:
             continue
 
@@ -84,6 +90,13 @@ def main():
                          DESTINO / paciente / "Img" / img):
                 total_bajados += 1
                 print(f"          bajada {img}")
+
+    #Se guarda la lista de imágenes elegidas, se hayan descargado o no.
+    with open(CSV_SELECCION, "w", newline="", encoding="utf-8") as archivo:
+        escritor = csv.DictWriter(archivo, fieldnames=["image_id", "patient_id"])
+        escritor.writeheader()
+        escritor.writerows(seleccion)
+    print(f"Selección guardada en {CSV_SELECCION} ({len(seleccion)} imágenes)")
 
     if args.listar:
         print(f"\nSelección: {len(pacientes) * IMAGENES_POR_PACIENTE} imágenes.")
