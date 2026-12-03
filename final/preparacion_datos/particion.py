@@ -1,5 +1,7 @@
-# Función del archivo: divide los 33 pacientes del final en train y test.
-# Se corre una única vez, desde la carpeta principal del repo: python -m final.preparacion_datos.particion
+# Función del archivo: divide los 33 pacientes del final en train y test, y tiene la función que lee esa división.
+#   - main(): hace la división. Se corre una única vez, desde la carpeta principal del repo: python -m final.preparacion_datos.particion
+#   - cargar_particion(): devuelve las imágenes de train o de test. La usa el resto del código del final:
+#       from final.preparacion_datos.particion import cargar_particion
 
 # Decisiones (justificadas en final/informe/informe.md, sección 4.2):
 #   1. La división es por paciente: todas las imágenes de un paciente van al mismo conjunto.
@@ -154,6 +156,29 @@ def main():
               f"{total:5d} eritrocitos, {par:3d} parasitados ({100 * par / total:.2f} %)")
 
     print(f"\nGuardado: {CSV_SUBSET.name} y {CSV_PACIENTES.name}")
+
+
+# Función cargar_particion: lee subset_final.csv y devuelve la lista de imágenes del conjunto pedido.
+# Devuelve lo mismo que la del TP: una lista de diccionarios, uno por imagen, con image_id, patient_id y split.
+#   cargar_particion()          -> las 99 imágenes
+#   cargar_particion("train")   -> solo las de train
+#   cargar_particion("test")    -> solo las de test (usar únicamente en la evaluación final)
+def cargar_particion(split=None):
+
+    # Si todavía no se corrió main(), el archivo no existe
+    if not CSV_SUBSET.is_file():
+        raise FileNotFoundError(f"No existe {CSV_SUBSET}. Correr antes: python -m final.preparacion_datos.particion")
+
+    with open(CSV_SUBSET, newline="", encoding="utf-8") as archivo:
+        imagenes = list(csv.DictReader(archivo))  # cada fila del CSV pasa a ser un diccionario
+
+    # Filtrar por train o test solamente si se pide
+    if split is not None:
+        if split not in ("train", "test"):
+            raise ValueError(f"split tiene que ser 'train' o 'test', no '{split}'")
+        imagenes = [img for img in imagenes if img["split"] == split]
+
+    return imagenes
 
 
 if __name__ == "__main__":
