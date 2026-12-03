@@ -127,6 +127,52 @@ Test no se segmentó todavía: se hace una única vez al final, desde `main_fina
 
 ### 4.6 Características
 
+A cada célula segmentada se le calculan dos grupos de características:
+
+**1. Las 11 seleccionadas en el TP (8 de color y 3 de textura), calculadas igual que en el TP.**
+- **Color:** `b_rel_p1`, `contraste_G_mancha`, `a_desvio`, `G_hist_0`, `frac_violeta`, `b_desvio`, `b_hist_2` y `a_p95`. Se calculan sobre el recorte normalizado por el fondo (balance de blancos, con la referencia de train del TP).
+- **Textura (GLCM):** `contrast_d3`, `entropy_d2` y `correlation_d1`. Se calculan sobre el canal verde del recorte original.
+- **Por qué no se vuelven a seleccionar:** ya se eligieron en el TP por AUC y sacando las redundantes, solo con sus 6 pacientes de train, que en el final también son de train. Ningún paciente de test intervino. Así el modelo A usa exactamente lo mismo que el TP y la comparación con el baseline es justa.
+- Se calculan importando las funciones del TP sin cambios, y los nombres se leen del archivo del método final del TP. **Comprobación:** en las 1.657 células que el final comparte con el TP, los 11 valores son idénticos a los que guardó el TP.
+- Además se guarda `n_manchas`, que no está entre las 11 (el TP la descartó por redundante con `contraste_G_mancha`) pero la necesita el baseline.
+
+**2. Energía wavelet (técnica nueva del final).**
+- **Idea:** la transformada wavelet discreta (DWT) separa la imagen en detalles de distintos tamaños. Cada nivel mira detalles del doble de tamaño que el anterior. Una célula sana es lisa (poco detalle). Una parasitada tiene un punto o anillo oscuro, que aumenta el detalle en los niveles del tamaño del parásito.
+- **DWT y no CWT:** la clase presenta la CWT para analizar señales en el tiempo y la DWT para filtrar, comprimir y extraer características. Además, la DWT da pocos números por célula.
+- **Cómo se calcula:**
+  - DWT 2D del canal verde del recorte (el mismo canal que la GLCM), con 4 niveles.
+  - **4 niveles** cubren detalles de ~2 a ~32 px. La mancha más chica que detecta el TP es de 50 px (~8 px de diámetro); por encima de 32 px ya es la célula entera (~120 px), no el parásito.
+  - **Energía de cada nivel:** promedio de los coeficientes de detalle al cuadrado, sumando las 3 orientaciones (la célula puede estar en cualquier orientación, igual que en la GLCM, que promedia los ángulos). Es un promedio para que no dependa del tamaño de la célula.
+  - **Solo dentro de la célula:** el fondo negro del recorte se rellena con la mediana de la célula (si no, el salto al negro sería el detalle más grande), y se ignoran los 5 px del borde, igual que la máscara de manchas del TP (el borde es más oscuro que el citoplasma).
+- **Wavelet madre:** la clase señala que la principal limitación es elegirla bien. Por eso se calculan tres de las que muestra la clase (Haar, Daubechies 2 y Coiflet 1) y se elige una en la etapa de modelos, con train.
+- **Limitación menor:** en 34 de las 15.218 células (0,2 %), las de menos de 80 px de lado, el nivel 4 de Coiflet 1 queda influido por el borde del recorte, porque es la wavelet más ancha. Con Haar y db2 no pasa.
+
+**Chequeo antes de entrenar: ¿cada característica separa por sí sola?** AUC de cada característica en las células de train con clase del GT (550 parasitadas y 14.263 no infectadas). 0,5 = no separa, 1 = separa perfecto.
+
+| Características del TP | AUC | | Wavelet | Nivel 1 | Nivel 2 | Nivel 3 | Nivel 4 |
+|---|---|---|---|---|---|---|---|
+| `b_rel_p1` | 0,972 | | Haar | 0,950 | **0,970** | 0,957 | 0,908 |
+| `contrast_d3` | 0,970 | | db2 | 0,873 | 0,939 | **0,960** | 0,959 |
+| `a_desvio` | 0,966 | | coif1 | 0,865 | 0,916 | 0,957 | **0,963** |
+| `contraste_G_mancha` | 0,949 | | | | | | |
+| `b_desvio` · `correlation_d1` · `G_hist_0` | 0,90 – 0,91 | | | | | | |
+| `frac_violeta` · `entropy_d2` · `a_p95` · `b_hist_2` | 0,79 – 0,87 | | | | | | |
+
+- **Las del TP siguen separando bien con 25 pacientes** (en el TP: `b_rel_p1` 0,974 y `contrast_d3` 0,984). Tiene sentido reusarlas.
+- **La wavelet separa tan bien como las mejores del TP**, y siempre es mayor en las parasitadas, como se esperaba.
+- **Pero esto no dice si la wavelet suma.** Su correlación con `contrast_d3` es de 0,75 a 0,84: en parte miden lo mismo (cuánto cambia la intensidad entre píxeles cercanos). Si suma o no se responde comparando el modelo con y sin wavelet (sección 4.7).
+
+**Punto de partida: el baseline en train.** La regla del TP (`n_manchas ≥ 1` y `contrast_d3 ≥ 0,709`), aplicada sin cambios a las células de train:
+
+| | Células | Parasitadas | Precisión | Sensibilidad | F1 |
+|---|---|---|---|---|---|
+| Pacientes del TP | 4.388 | 285 | 0,908 | 0,800 | 0,851 |
+| Pacientes nuevos | 10.425 | 265 | 0,616 | 0,721 | 0,664 |
+
+- Con los pacientes del TP rinde como en el TP (F1 0,865 en el train del TP), pero **con los pacientes nuevos cae a 0,664**.
+- La caída es sobre todo por **falsos positivos** (119 contra 23): se concentran en pacientes sanos o con muy pocas parasitadas (por ejemplo, 20 en el 142 y 15 en el 309, que es sano). Es la misma limitación que encontró el TP con el paciente sano de test: los umbrales fijos, elegidos con 6 pacientes, no se adaptan a otras tinciones.
+- Esto motiva los modelos: aprenden la combinación de características con 25 pacientes en lugar de 6.
+
 ### 4.7 Modelos
 
 ## 5. Resultados
@@ -148,3 +194,6 @@ Test no se segmentó todavía: se hace una única vez al final, desde `main_fina
 | `final/preparacion_datos/pacientes_final.csv` | Una fila por paciente: parasitadas, no infectadas, parasitemia, grupo y conjunto. |
 | `final/segmentacion/segmentar.py` | Segmenta con las funciones del TP (sin cambios), evalúa contra el GT y le asigna a cada célula su clase del GT. Solo train; test queda bloqueado hasta `main_final.py`. |
 | `final/segmentacion/resultados/` | Métricas de segmentación por imagen y por paciente. Los recortes y máscaras van a `data/final/segmentacion/` (no se suben). |
+| `final/caracteristicas/wavelet.py` | Energía wavelet de cada célula (DWT 2D, 4 niveles, Haar, db2 y coif1). |
+| `final/caracteristicas/caracteristicas.py` | Calcula las 11 características del TP (con sus funciones, sin cambios), `n_manchas` y la wavelet de cada célula, y las guarda en una tabla por célula (`data/final/caracteristicas/`, no se sube). Solo train; test queda bloqueado hasta `main_final.py`. |
+| `final/caracteristicas/resultados/auc_train.csv` | AUC de cada característica en train (chequeo antes de entrenar). |
