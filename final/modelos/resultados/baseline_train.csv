@@ -1,0 +1,2 @@
+modelo,split,precision,sensibilidad,F1,VP,FP,FN
+Baseline (regla del TP),train,0.7468805704099821,0.7618181818181818,0.7542754275427542,419,142,131
