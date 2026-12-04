@@ -175,6 +175,91 @@ A cada célula segmentada se le calculan dos grupos de características:
 
 ### 4.7 Modelos
 
+**Qué células entran.** La segmentación devuelve 15.218 objetos en train, pero 405 no coinciden con ninguna célula del GT (IoU < 0,5): son basura, fragmentos o células muy mal delimitadas. No tienen clase real, así que no se pueden usar ni para entrenar ni para medir la clasificación, y quedan afuera. Entrenamos entonces con 14.813 células de 25 pacientes, de las cuales 550 son parasitadas (3,7 %).
+
+Esas 405 no desaparecen del problema: en una imagen nueva el algoritmo las va a detectar igual, y si las clasifica como parasitadas inflan la parasitemia. Por eso se las vuelve a contar en la evaluación final, como falsos positivos. Para dimensionar cuánto pesan, se les aplicó la regla del TP: clasifica como parasitadas a 15 de las 405 (3,7 %), que son 15 de los 157 falsos positivos que comete la regla en train, alrededor del 10 %.
+
+**Agrupación por paciente.** Toda la validación cruzada agrupa las células por paciente. Las de un mismo frotis comparten condiciones de tinción, así que si quedaran repartidas entre entrenamiento y validación el modelo podría estar reconociendo la preparación en lugar del parásito, y el resultado daría mejor de lo que realmente es.
+
+**Qué se compara.** Sobre las mismas células se arman cuatro conjuntos de características, que se diferencian solo en las columnas que recibe el modelo:
+
+| Conjunto | Características | Para qué sirve |
+|---|---|---|
+| `tp` | las 11 del TP | punto de comparación: lo mismo que ya se tenía |
+| `tp+haar` | las 11 + 4 niveles de Haar | ¿suma la wavelet? ¿con qué madre? |
+| `tp+db2` | las 11 + 4 niveles de db2 | ídem |
+| `tp+coif1` | las 11 + 4 niveles de coif1 | ídem |
+
+Comparar `tp` contra los otros tres responde las dos preguntas que quedaron abiertas en 4.6: si la energía wavelet aporta algo por encima de las características del TP, y cuál de las tres wavelets madre conviene. Las dos se deciden con train.
+
+No entran como características `n_manchas` (no es una de las 11, la usa solo el baseline) ni el área y la circularidad (en el TP el área daba AUC 0,52, o sea que no separa las clases).
+
+**Con qué se mide.** Todo se decide con PR-AUC (precisión contra sensibilidad), no con ROC-AUC ni con F1.
+- F1 necesita un umbral, y el umbral se elige al final: compararlo antes sería comparar modelos con un umbral puesto a dedo.
+- ROC-AUC se puede calcular, pero con 3,7 % de parasitadas da siempre alto y no distingue: Random Forest da 0,981 y Naive Bayes 0,977, mientras que en PR-AUC son 0,805 y 0,564. La especificidad se reparte entre 14.263 células sanas, así que cien falsos positivos casi no la mueven. La precisión sí los castiga.
+- Se reportan las dos, pero se decide por PR-AUC.
+
+**Tamizado: seis familias con sus parámetros por defecto.** Validación cruzada de 5 particiones agrupadas por paciente, sobre los cuatro conjuntos. PR-AUC medio entre particiones:
+
+| Familia | tp | tp+haar | tp+db2 | tp+coif1 |
+|---|---|---|---|---|
+| Random Forest | 0,805 | **0,815** | 0,797 | 0,812 |
+| SVM | 0,746 | 0,743 | 0,752 | 0,742 |
+| Regresión logística | 0,728 | 0,718 | 0,730 | 0,739 |
+| K vecinos | 0,670 | 0,682 | 0,696 | 0,700 |
+| Naive Bayes | 0,564 | 0,498 | 0,502 | 0,495 |
+| Árbol de decisión | 0,382 | 0,402 | 0,415 | 0,380 |
+
+Random Forest gana en los cuatro conjuntos y SVM queda segundo. Son familias distintas (ensamble de árboles contra máximo margen con kernel), así que se sigue con esas dos.
+
+**¿La wavelet suma o reemplaza?** Las dos preguntas que quedaron abiertas en 4.6 se responden comparando conjuntos.
+
+| | Random Forest | SVM | Regresión logística |
+|---|---|---|---|
+| Agregar wavelet a las del TP | +0,010 | +0,006 | +0,011 |
+| Usar wavelet sola, sin las del TP | −0,225 | −0,165 | −0,132 |
+
+- **No suma**: las diferencias son de una centésima, contra un desvío entre particiones de 0,11 a 0,21. Está dentro del ruido.
+- **No reemplaza**: con las 4 características de wavelet solas el desempeño cae más de 0,13 en todas las familias.
+- **Por qué**: la energía wavelet correlaciona 0,75–0,84 con `contrast_d3` (sección 4.6). Las dos miden cuánto cambia la intensidad entre píxeles cercanos, así que la wavelet repite información que la GLCM ya aportaba, en lugar de agregar una nueva.
+
+**Ajuste de hiperparámetros.** Se ajustan los dos modelos sobre los dos conjuntos extremos de la pregunta anterior: `tp` (sin wavelet) y `tp+haar` (la mejor de las tres wavelets). Búsqueda aleatoria con la misma validación cruzada por paciente y PR-AUC como métrica. Se sortean combinaciones en lugar de probarlas todas porque el espacio es grande y el SVM es lento con 14.813 células. El desbalance se trata acá: `class_weight` entra como un parámetro más, de modo que lo decida la validación cruzada y no nosotras.
+
+Random Forest, 30 combinaciones sorteadas:
+
+| Parámetro | Valores probados | Qué controla | Elegido (`tp+haar`) |
+|---|---|---|---|
+| `n_estimators` | 200, 400, 600, 800 | cuántos árboles | 600 |
+| `max_depth` | sin límite, 10, 20, 30 | hasta dónde crece cada árbol | 30 |
+| `min_samples_leaf` | 1, 2, 5, 10 | mínimo de células en una hoja | 5 |
+| `max_features` | `sqrt`, `log2`, 0,3 | cuántas características mira cada corte | `sqrt` |
+| `class_weight` | ninguno, `balanced`, `balanced_subsample` | cuánto pesa la clase minoritaria | `balanced` |
+
+SVM, 20 combinaciones sorteadas:
+
+| Parámetro | Valores probados | Qué controla | Elegido (`tp+haar`) |
+|---|---|---|---|
+| `C` | 0,1, 1, 10, 100 | cuánto se penaliza equivocarse | 0,1 |
+| `gamma` | `scale`, `auto`, 0,01, 0,1 | hasta dónde llega la influencia de cada célula | `scale` |
+| `kernel` | `rbf`, `linear` | frontera curva o recta | `rbf` |
+| `class_weight` | ninguno, `balanced` | cuánto pesa la clase minoritaria | ninguno |
+
+Dos observaciones sobre lo que eligió el SVM. Tomó el `C` más chico del rango, es decir la frontera más suave, lo que sugiere que podrían convenir valores todavía menores; y eligió los mismos parámetros en los dos conjuntos. Además dejó `class_weight` sin usar en ambos: para PR-AUC le conviene no pesar las clases, al contrario que a Random Forest.
+
+| Conjunto | Modelo | PR-AUC | Desvío | Por defecto |
+|---|---|---|---|---|
+| tp+haar | Random Forest | **0,825** | **0,110** | 0,815 (+0,010) |
+| tp | Random Forest | 0,809 | 0,133 | 0,805 (+0,004) |
+| tp+haar | SVM | 0,768 | 0,154 | 0,743 (+0,025) |
+| tp | SVM | 0,764 | 0,172 | 0,746 (+0,018) |
+
+- El ajuste aporta poco en Random Forest (+0,004 y +0,010) y algo más en SVM (+0,018 y +0,025), lo esperable: Random Forest rinde bien con los parámetros por defecto.
+- **Con los hiperparámetros ya ajustados la wavelet sigue sin mejorar de forma significativa**: +0,016 en Random Forest y +0,004 en SVM, contra desvíos de 0,11 y 0,15.
+
+**Qué se elige y por qué.** Los dos modelos finales son Random Forest y SVM sobre `tp+haar`. La mejora de la wavelet está dentro del ruido, pero fue positiva en las cuatro comparaciones (dos con parámetros por defecto y dos ajustados), `tp+haar` tiene el menor desvío entre particiones de las cuatro combinaciones, y el costo son 4 características más. Se deja constancia de que la diferencia con `tp` no es significativa: un modelo con las 11 características del TP habría dado prácticamente lo mismo.
+
+**Lo que sigue:** elegir el umbral de decisión de cada modelo sobre las predicciones de validación cruzada, y recién después evaluar una única vez en test.
+
 ## 5. Resultados
 
 
@@ -197,3 +282,7 @@ A cada célula segmentada se le calculan dos grupos de características:
 | `final/caracteristicas/wavelet.py` | Energía wavelet de cada célula (DWT 2D, 4 niveles, Haar, db2 y coif1). |
 | `final/caracteristicas/caracteristicas.py` | Calcula las 11 características del TP (con sus funciones, sin cambios), `n_manchas` y la wavelet de cada célula, y las guarda en una tabla por célula (`data/final/caracteristicas/`, no se sube). Solo train; test queda bloqueado hasta `main_final.py`. |
 | `final/caracteristicas/resultados/auc_train.csv` | AUC de cada característica en train (chequeo antes de entrenar). |
+| `final/modelos/datos.py` | Carga la tabla de características, saca las células sin pareja en el GT y arma lo que reciben los modelos (X, clases y pacientes). Define también los siete conjuntos de características que se comparan. |
+| `final/modelos/comparar.py` | Tamizado: seis familias con parámetros por defecto sobre los siete conjuntos, con validación cruzada por paciente. De acá salen las dos familias con las que se sigue y la respuesta sobre la wavelet. |
+| `final/modelos/ajuste.py` | Ajusta los hiperparámetros de Random Forest y SVM sobre `tp` y `tp+haar`, por búsqueda aleatoria con la misma validación cruzada. El desbalance entra como un parámetro más (`class_weight`). |
+| `final/modelos/resultados/` | `comparacion_train.csv` (las 42 combinaciones del tamizado) y `ajuste_train.csv` / `.json` (los parámetros elegidos). |
