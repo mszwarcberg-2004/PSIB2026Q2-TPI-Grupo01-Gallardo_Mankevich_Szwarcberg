@@ -258,7 +258,24 @@ Dos observaciones sobre lo que eligió el SVM. Tomó el `C` más chico del rango
 
 **Qué se elige y por qué.** Los dos modelos finales son Random Forest y SVM sobre `tp+haar`. La mejora de la wavelet está dentro del ruido, pero fue positiva en las cuatro comparaciones (dos con parámetros por defecto y dos ajustados), `tp+haar` tiene el menor desvío entre particiones de las cuatro combinaciones, y el costo son 4 características más. Se deja constancia de que la diferencia con `tp` no es significativa: un modelo con las 11 características del TP habría dado prácticamente lo mismo.
 
-**Lo que sigue:** elegir el umbral de decisión de cada modelo sobre las predicciones de validación cruzada, y recién después evaluar una única vez en test.
+**Umbral de decisión.** Los modelos no dicen "parasitada" o "sana": devuelven un puntaje por célula (Random Forest una probabilidad, el SVM la distancia al margen). Hasta acá no hizo falta fijar un umbral porque PR-AUC resume el desempeño a lo largo de todos los umbrales posibles, pero para clasificar hay que elegir uno.
+
+- **Criterio:** el umbral que maximiza F1 entre los que alcanzan al menos 0,85 de sensibilidad. La restricción es clínica: una parasitada que se pierde es un paciente infectado que no se detecta, mientras que un falso positivo se descarta en una revisión posterior.
+- **Sobre qué datos:** sobre las predicciones de validación cruzada, no sobre el modelo entrenado con todo train. Cada célula recibe el puntaje de un modelo que no vio a su paciente. Si el umbral se eligiera sobre predicciones de células que el modelo ya entrenó, quedaría ajustado de más y en test rendiría peor de lo esperado.
+
+**Comparación contra el baseline.** Las tres filas están calculadas sobre las mismas 14.813 células de train y salen de `umbral_train.csv`. La regla del TP se aplica con `baseline.py`, que lee sus dos condiciones (`n_manchas >= 1` y `contrast_d3 >= 0,709`) del archivo donde el TP las dejó guardadas, en lugar de reescribirlas, para que las dos versiones no se desincronicen:
+
+| | Umbral | Parasitadas detectadas | Falsos positivos | Precisión | Sensibilidad | F1 |
+|---|---|---|---|---|---|---|
+| Baseline (regla del TP) | fijo | 419 de 550 | 142 | 0,747 | 0,762 | 0,754 |
+| SVM | −0,491 | 469 de 550 | 145 | 0,764 | 0,853 | 0,806 |
+| Random Forest | 0,687 | **475 de 550** | **108** | **0,815** | **0,864** | **0,838** |
+
+- **Random Forest mejora en las dos direcciones a la vez:** detecta 56 parasitadas más que la regla y comete 34 falsos positivos menos. El F1 sube de 0,754 a 0,838.
+- El SVM detecta 50 parasitadas más que la regla, pero con la misma cantidad de falsos positivos: mejora la sensibilidad sin mejorar la precisión.
+- **La comparación es conservadora:** los umbrales de la regla se ajustaron en el TP con 6 de estos mismos 25 pacientes, así que juega con ventaja, mientras que los modelos están medidos con validación cruzada, es decir sobre pacientes que no vieron. Aun así la regla pierde en las dos métricas.
+
+**Lo que sigue:** evaluar una única vez en test, con los dos modelos y el baseline, y con intervalos de confianza.
 
 ## 5. Resultados
 
@@ -285,4 +302,6 @@ Dos observaciones sobre lo que eligió el SVM. Tomó el `C` más chico del rango
 | `final/modelos/datos.py` | Carga la tabla de características, saca las células sin pareja en el GT y arma lo que reciben los modelos (X, clases y pacientes). Define también los siete conjuntos de características que se comparan. |
 | `final/modelos/comparar.py` | Tamizado: seis familias con parámetros por defecto sobre los siete conjuntos, con validación cruzada por paciente. De acá salen las dos familias con las que se sigue y la respuesta sobre la wavelet. |
 | `final/modelos/ajuste.py` | Ajusta los hiperparámetros de Random Forest y SVM sobre `tp` y `tp+haar`, por búsqueda aleatoria con la misma validación cruzada. El desbalance entra como un parámetro más (`class_weight`). |
-| `final/modelos/resultados/` | `comparacion_train.csv` (las 42 combinaciones del tamizado) y `ajuste_train.csv` / `.json` (los parámetros elegidos). |
+| `final/modelos/umbral.py` | Elige el umbral de decisión de cada modelo sobre las predicciones de validación cruzada, con el criterio de máximo F1 entre los que alcanzan 0,85 de sensibilidad. |
+| `final/modelos/baseline.py` | Aplica la regla del TP (`n_manchas >= 1` y `contrast_d3 >= 0,709`) a la tabla de características, con las mismas métricas que los modelos. Lee las dos condiciones del archivo del TP en lugar de reescribirlas. |
+| `final/modelos/resultados/` | `comparacion_train.csv` (las 42 combinaciones del tamizado), `ajuste_train.csv` / `.json` (los parámetros elegidos), `umbral_train.csv` (los umbrales y sus métricas) y `curva_pr_train.csv` (precisión y sensibilidad a lo largo de los umbrales, para la figura). |
