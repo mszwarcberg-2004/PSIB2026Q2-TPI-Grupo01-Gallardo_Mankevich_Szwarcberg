@@ -1,0 +1,4 @@
+modelo,parasitadas en el GT,VP,FN segmentación,FN clasificación,FP sanas,FP sin pareja,% de los FN por segmentación
+Random Forest,596,475,46,75,108,17,38.01652892561984
+SVM,596,469,46,81,145,18,36.22047244094488
+Baseline (regla del TP),596,419,46,131,142,15,25.98870056497175
