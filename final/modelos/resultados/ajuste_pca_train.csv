@@ -1,0 +1,5 @@
+conjunto,modelo,PR-AUC,PR-AUC desvío,componentes PCA,varianza explicada,parámetros
+tp+haar,Random Forest,0.8217260464465486,0.11390117886587327,sin PCA,,"{""n_estimators"": 800, ""min_samples_leaf"": 2, ""max_features"": ""sqrt"", ""max_depth"": 10, ""class_weight"": null}"
+tp,Random Forest,0.8069534693501327,0.13666507151646015,sin PCA,,"{""n_estimators"": 400, ""min_samples_leaf"": 1, ""max_features"": ""sqrt"", ""max_depth"": 30, ""class_weight"": ""balanced_subsample""}"
+tp+haar,SVM,0.7473617837929057,0.10280158186821907,6,0.9232932495975417,"{""kernel"": ""rbf"", ""gamma"": ""auto"", ""class_weight"": null, ""C"": 1}"
+tp,SVM,0.7009223171526445,0.157163443182492,sin PCA,,"{""kernel"": ""linear"", ""gamma"": ""auto"", ""class_weight"": null, ""C"": 1}"

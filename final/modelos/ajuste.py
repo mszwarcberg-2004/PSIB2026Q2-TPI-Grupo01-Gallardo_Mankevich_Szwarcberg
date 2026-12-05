@@ -26,11 +26,15 @@
 # al margen (decision_function), que alcanza para ordenar las células y para PR-AUC. El umbral de decisión se
 # elige después sobre ese puntaje, no sobre una probabilidad.
 
+# PCA dentro del Pipeline. El pipeline es escalado -> PCA -> modelo (ver pipeline.py). La cantidad de componentes
+# es un hiperparámetro más de la búsqueda, y una de las opciones es no reducir, así la validación cruzada decide
+# si conviene reducir la dimensión y hasta dónde. Al final se informa el mejor PR-AUC de cada opción de PCA.
+
 # Genera:
 #   final/modelos/resultados/ajuste_train.csv  -> una fila por búsqueda: mejor PR-AUC y parámetros elegidos
 #   final/modelos/resultados/ajuste_train.json -> los mejores parámetros, para que los lea la etapa siguiente
-
-
+#   final/modelos/resultados/ajuste_pca_train.csv
+#   final/modelos/resultados/ajuste_pca_train.json
 import json
 import warnings
 
@@ -39,15 +43,14 @@ import pandas as pd
 from pathlib import Path
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import GroupKFold, RandomizedSearchCV
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 
 from common.config import SEED
 from final.modelos.datos import cargar, preparar
-
+from final.modelos.pipeline import armar_pipeline, opciones_pca
 
 CARPETA_RESULTADOS = Path(__file__).resolve().parent / "resultados"
+SUFIJO = "_pca" # Sufijo de los archivos de salida, para no pisar los resultados del ajuste sin PCA.
 
 N_PARTICIONES = 5
 CONJUNTOS_A_AJUSTAR = ["tp", "tp+haar"]
@@ -96,17 +99,21 @@ MODELOS = {
 
 
 # Función buscar: hace una búsqueda de hiperparámetros y devuelve el mejor resultado.
-# Devuelve el PR-AUC de la mejor combinación, su desvío entre particiones, y los parámetros elegidos.
+# El paso de PCA entra a la búsqueda como un parámetro más: "no reducir" o una cantidad de componentes.
+# Devuelve un diccionario con el PR-AUC de la mejor combinación, su desvío entre particiones, los parámetros del
+# modelo, la cantidad de componentes elegida (None si no reduce), la varianza que esos componentes explican y una
+# tabla con el mejor PR-AUC encontrado para cada opción de PCA.
 def buscar(config, X, y, pacientes):
 
-    pipeline = Pipeline([
-        ("escalado", StandardScaler()),
-        ("modelo", config["modelo"]),
-    ])
+    pipeline = armar_pipeline(config["modelo"])
+
+    # Al espacio de parámetros del modelo se le suman las opciones de PCA, que dependen de cuántas
+    # características tiene el conjunto.
+    espacio = {**config["parametros"], "pca": opciones_pca(X.shape[1])}
 
     busqueda = RandomizedSearchCV(
         pipeline,
-        param_distributions=config["parametros"],
+        param_distributions=espacio,
         n_iter=config["n_iteraciones"],
         scoring="average_precision",                    # PR-AUC, la métrica con la que se decide
         cv=GroupKFold(n_splits=N_PARTICIONES),
@@ -122,11 +129,33 @@ def buscar(config, X, y, pacientes):
     # El desvío entre particiones de la combinación ganadora: dice si rinde parecido en todos los pacientes.
     desvio = busqueda.cv_results_["std_test_score"][busqueda.best_index_]
 
+    # El paso de PCA ganador es un objeto (o "passthrough"); se separa de los parámetros del modelo para poder
+    # guardarlo como un número.
+    mejores_parametros = dict(busqueda.best_params_)
+    paso_pca = mejores_parametros.pop("pca")
+    n_componentes = None if isinstance(paso_pca, str) else paso_pca.n_components
+
     # Los nombres salen con el prefijo del Pipeline; se saca para que la tabla se lea.
-    parametros = {k.replace("modelo__", ""): v for k, v in busqueda.best_params_.items()}
+    parametros = {k.replace("modelo__", ""): v for k, v in mejores_parametros.items()}
 
-    return busqueda.best_score_, desvio, parametros
+    # Varianza total que retienen los componentes elegidos (el pipeline ganador está entrenado con todo train).
+    varianza = None
+    if n_componentes is not None:
+        varianza = float(busqueda.best_estimator_.named_steps["pca"].explained_variance_ratio_.sum())
 
+    # Mejor PR-AUC de cada opción de PCA entre las combinaciones sorteadas. Sirve para ver si reducir ayuda,
+    # pero cada opción se probó con distintos valores de los otros hiperparámetros, así que es una referencia
+    # y no una comparación controlada.
+    etiquetas = ["sin PCA" if isinstance(p, str) else f"{p.n_components} componentes"
+                 for p in busqueda.cv_results_["param_pca"]]
+    por_pca = (pd.DataFrame({"PCA": etiquetas, "PR-AUC": busqueda.cv_results_["mean_test_score"]})
+               .groupby("PCA")["PR-AUC"].agg(mejor="max", combinaciones="count")
+               .sort_values("mejor", ascending=False))
+
+    return {
+        "pr_auc": busqueda.best_score_, "desvio": desvio, "parametros": parametros,
+        "n_componentes": n_componentes, "varianza": varianza, "por_pca": por_pca,
+    }
 
 # Función ajustar: recorre las cuatro búsquedas (2 modelos x 2 conjuntos) y arma la tabla de resultados.
 def ajustar():
@@ -147,27 +176,37 @@ def ajustar():
         for nombre_modelo, config in MODELOS.items():
 
             print(f"    {nombre_modelo}: probando {config['n_iteraciones']} combinaciones...", flush=True)
-            pr_auc, desvio, parametros = buscar(config, X, y, pacientes)
+            r = buscar(config, X, y, pacientes)
 
-            print(f"      PR-AUC {pr_auc:.3f} (±{desvio:.3f})")
-            print(f"      {parametros}")
+            print(f"      PR-AUC {r['pr_auc']:.3f} (±{r['desvio']:.3f})")
+            print(f"      {r['parametros']}")
+            if r["n_componentes"] is None:
+                print("      PCA: no reduce (la validación cruzada eligió no usarlo)")
+            else:
+                print(f"      PCA: {r['n_componentes']} de {X.shape[1]} componentes, "
+                      f"{r['varianza']:.1%} de la varianza")
+            print("      Mejor PR-AUC según PCA:")
+            print("        " + r["por_pca"].to_string(float_format=lambda v: f"{v:.3f}").replace("\n", "\n        "))
 
             filas.append({
                 "conjunto": nombre_conjunto,
                 "modelo": nombre_modelo,
-                "PR-AUC": pr_auc,
-                "PR-AUC desvío": desvio,
-                "parámetros": json.dumps(parametros),
+                "PR-AUC": r["pr_auc"],
+                "PR-AUC desvío": r["desvio"],
+                "componentes PCA": "sin PCA" if r["n_componentes"] is None else r["n_componentes"],
+                "varianza explicada": r["varianza"],
+                "parámetros": json.dumps(r["parametros"]),
             })
             mejores[f"{nombre_modelo} | {nombre_conjunto}"] = {
-                "pr_auc": pr_auc, "desvio": desvio, "parametros": parametros,
+                "pr_auc": r["pr_auc"], "desvio": r["desvio"], "parametros": r["parametros"],
+                "n_componentes": r["n_componentes"], "varianza_explicada": r["varianza"],
             }
 
     resultados = pd.DataFrame(filas).sort_values("PR-AUC", ascending=False).reset_index(drop=True)
 
     CARPETA_RESULTADOS.mkdir(parents=True, exist_ok=True)
-    resultados.to_csv(CARPETA_RESULTADOS / "ajuste_train.csv", index=False)
-    with open(CARPETA_RESULTADOS / "ajuste_train.json", "w", encoding="utf-8") as archivo:
+    resultados.to_csv(CARPETA_RESULTADOS / f"ajuste{SUFIJO}_train.csv", index=False)
+    with open(CARPETA_RESULTADOS / f"ajuste{SUFIJO}_train.json", "w", encoding="utf-8") as archivo:
         json.dump(mejores, archivo, indent=2, ensure_ascii=False)
 
     print("\n\nResultado del ajuste:")
@@ -184,7 +223,17 @@ def ajustar():
             previo = antes.get((fila["conjunto"], fila["modelo"]), np.nan)
             print(f"  {fila['conjunto']:9s} {fila['modelo']:15s} "
                   f"{previo:.3f} -> {fila['PR-AUC']:.3f}  ({fila['PR-AUC'] - previo:+.3f})")
-
+    
+    # ¿Sirvió el PCA? Se compara contra el ajuste sin PCA hecho antes (ajuste_train.csv), si existe.
+    ruta_sin_pca = CARPETA_RESULTADOS / "ajuste_train.csv"
+    if ruta_sin_pca.is_file():
+        sin_pca = pd.read_csv(ruta_sin_pca).set_index(["conjunto", "modelo"])["PR-AUC"]
+        print("\nContra el ajuste sin PCA:")
+        for _, fila in resultados.iterrows():
+            previo = sin_pca.get((fila["conjunto"], fila["modelo"]), np.nan)
+            print(f"  {fila['conjunto']:9s} {fila['modelo']:15s} "
+                  f"{previo:.3f} -> {fila['PR-AUC']:.3f}  ({fila['PR-AUC'] - previo:+.3f})")
+            
     # ¿Sumó la wavelet, ya con los hiperparámetros ajustados?
     print("\n¿Suma la wavelet con los parámetros ajustados?")
     for nombre_modelo in MODELOS:
@@ -193,7 +242,7 @@ def ajustar():
             print(f"  {nombre_modelo:15s} tp {por_conjunto['tp']:.3f} -> "
                   f"tp+haar {por_conjunto['tp+haar']:.3f}  ({por_conjunto['tp+haar'] - por_conjunto['tp']:+.3f})")
 
-    print(f"\nGuardado: {CARPETA_RESULTADOS / 'ajuste_train.csv'}")
+    print(f"\nGuardado: {CARPETA_RESULTADOS / f'ajuste{SUFIJO}_train.csv'}")
 
     return resultados
 

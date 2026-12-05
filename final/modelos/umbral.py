@@ -20,6 +20,9 @@
 
 # Test no interviene en ningún momento.
 
+# Pipeline. Se arma con pipeline.py (escalado -> PCA -> modelo), usando la cantidad de componentes que eligió
+# ajuste.py para cada modelo. Si ese ajuste decidió no reducir, el paso de PCA queda como "passthrough".
+
 # Genera:
 #   final/modelos/resultados/umbral_train.csv  -> el umbral elegido de cada modelo y sus métricas
 #   final/modelos/resultados/curva_pr_train.csv -> precisión y sensibilidad a lo largo de los umbrales (para la figura)
@@ -33,16 +36,15 @@ from pathlib import Path
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import precision_recall_curve
 from sklearn.model_selection import GroupKFold, cross_val_predict
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 
 from common.config import SEED
 from final.modelos.baseline import aplicar as aplicar_baseline, metricas
 from final.modelos.datos import CLASE_POSITIVA, cargar, preparar
-
+from final.modelos.pipeline import armar_pipeline
 
 CARPETA_RESULTADOS = Path(__file__).resolve().parent / "resultados"
+SUFIJO = "" # Mismo sufijo que en ajuste.py: lee el ajuste con PCA si se coloca "_pca" y guarda los resultados aparte. Si esta vacío, lee los de sin PCA
 
 N_PARTICIONES = 5
 CONJUNTO_FINAL = "tp+haar"   # el conjunto elegido en ajuste.py
@@ -56,11 +58,11 @@ CLASES = {
     "SVM": (SVC, "decision_function"),
 }
 
-
-# Función cargar_parametros: lee los hiperparámetros que eligió ajuste.py para un modelo sobre el conjunto final.
+# Función cargar_parametros: lee lo que eligió ajuste.py para un modelo sobre el conjunto final.
+# Devuelve los hiperparámetros del modelo y la cantidad de componentes del PCA (None si no se redujo).
 def cargar_parametros(nombre_modelo):
 
-    ruta = CARPETA_RESULTADOS / "ajuste_train.json"
+    ruta = CARPETA_RESULTADOS / f"ajuste{SUFIJO}_train.json"
     if not ruta.is_file():
         raise FileNotFoundError(f"Falta {ruta}. Se genera con: python -m final.modelos.ajuste")
 
@@ -69,20 +71,21 @@ def cargar_parametros(nombre_modelo):
 
     clave = f"{nombre_modelo} | {CONJUNTO_FINAL}"
     if clave not in ajuste:
-        raise KeyError(f"No está '{clave}' en ajuste_train.json. Están: {list(ajuste)}")
+        raise KeyError(f"No está '{clave}' en {ruta.name}. Están: {list(ajuste)}")
 
-    return ajuste[clave]["parametros"]
+    return ajuste[clave]["parametros"], ajuste[clave].get("n_componentes")
 
 
 # Función puntajes_validacion: devuelve el puntaje de cada célula, dado por un modelo que no vio a su paciente.
 # Es lo que permite elegir el umbral sin mirar test y sin que el modelo se evalúe sobre células que ya entrenó.
+# También devuelve la cantidad de componentes del PCA usada, para informarla.
 def puntajes_validacion(nombre_modelo, X, y, pacientes):
 
     clase, metodo = CLASES[nombre_modelo]
-    parametros = cargar_parametros(nombre_modelo)
+    parametros, n_componentes = cargar_parametros(nombre_modelo)
 
     modelo = clase(random_state=SEED, **parametros)
-    pipeline = Pipeline([("escalado", StandardScaler()), ("modelo", modelo)])
+    pipeline = armar_pipeline(modelo, n_componentes)
 
     puntajes = cross_val_predict(
         pipeline, X, y,
@@ -96,8 +99,7 @@ def puntajes_validacion(nombre_modelo, X, y, pacientes):
     if metodo == "predict_proba":
         puntajes = puntajes[:, 1]
 
-    return puntajes
-
+    return puntajes, n_componentes
 
 # Función elegir_umbral: recorre todos los umbrales posibles y se queda con el mejor según el criterio.
 # Devuelve el umbral elegido, sus métricas, y la curva completa para graficarla después.
@@ -144,7 +146,8 @@ def calcular_umbrales():
     for nombre_modelo in CLASES:
 
         print(f"--- {nombre_modelo}")
-        puntajes = puntajes_validacion(nombre_modelo, X, y, pacientes)
+        puntajes, n_componentes = puntajes_validacion(nombre_modelo, X, y, pacientes)
+        print(f"    PCA: {'no reduce' if n_componentes is None else f'{n_componentes} componentes'}")
         elegido, curva = elegir_umbral(y, puntajes)
 
         # Cuántas células caen de cada lado con el umbral elegido, para leer el resultado en células y no solo
@@ -162,6 +165,7 @@ def calcular_umbrales():
             "modelo": nombre_modelo,
             "conjunto": CONJUNTO_FINAL,
             "umbral": elegido["umbral"],
+            "componentes PCA": "sin PCA" if n_componentes is None else n_componentes,
             **conteos,
         })
 
@@ -183,15 +187,15 @@ def calcular_umbrales():
     resultados = pd.DataFrame(filas).sort_values("F1", ascending=False).reset_index(drop=True)
 
     CARPETA_RESULTADOS.mkdir(parents=True, exist_ok=True)
-    resultados.to_csv(CARPETA_RESULTADOS / "umbral_train.csv", index=False)
-    pd.concat(curvas, ignore_index=True).to_csv(CARPETA_RESULTADOS / "curva_pr_train.csv", index=False)
+    resultados.to_csv(CARPETA_RESULTADOS / f"umbral{SUFIJO}_train.csv", index=False)
+    pd.concat(curvas, ignore_index=True).to_csv(CARPETA_RESULTADOS / f"curva_pr{SUFIJO}_train.csv", index=False)
 
     print("\n\nComparación sobre las mismas células de train:")
     print(resultados.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
     print("\nLa regla juega con ventaja: sus umbrales se ajustaron en el TP con 6 de estos 25 pacientes,")
     print("mientras que los modelos están medidos sobre pacientes que no vieron (validación cruzada).")
 
-    print(f"\nGuardado: {CARPETA_RESULTADOS / 'umbral_train.csv'}")
+    print(f"\nGuardado: {CARPETA_RESULTADOS / f'umbral{SUFIJO}_train.csv'}")
 
     return resultados
 

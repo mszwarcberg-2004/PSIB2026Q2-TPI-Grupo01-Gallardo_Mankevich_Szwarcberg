@@ -277,6 +277,37 @@ Dos observaciones sobre lo que eligió el SVM. Tomó el `C` más chico del rango
 
 **Lo que sigue:** evaluar una única vez en test, con los dos modelos y el baseline, y con intervalos de confianza.
 
+### Reducción de dimensionalidad con PCA
+
+Se incorporó PCA al pipeline de los dos modelos, con el orden escalado → PCA → modelo. Va dentro del pipeline y
+no antes porque así se reajusta en cada partición de la validación cruzada: si se ajustara sobre todo train, las
+células de validación influirían en los componentes y habría fuga de información. La cantidad de componentes se
+trató como un hiperparámetro más de la búsqueda aleatoria, junto con la opción de no reducir.
+
+| Conjunto | Modelo | PR-AUC sin PCA | PR-AUC con PCA en la búsqueda | Componentes elegidos |
+|---|---|---|---|---|
+| tp+haar | Random Forest | 0,825 | 0,822 | sin reducir |
+| tp+haar | SVM | 0,768 | 0,747 | 6 de 15 (92,3 % de la varianza) |
+| tp | Random Forest | 0,809 | 0,807 | sin reducir |
+| tp | SVM | 0,764 | 0,701 | sin reducir |
+
+El PCA no mejoró ningún modelo. Random Forest eligió no reducir en los dos conjuntos. El SVM, que era el
+candidato más probable por ser sensible a la dimensión, eligió 6 componentes solo con tp+haar, y su PR-AUC
+(0,747) quedó por debajo del que alcanzó sin PCA (0,768). Con 15 características, la información útil no está
+concentrada en pocas direcciones que el modelo no pueda aprovechar por sí solo, igual que ocurrió con la wavelet.
+
+Con el umbral reelegido, el SVM con 6 componentes detecta 468 de 550 parasitadas con 398 falsos positivos (F1 0,661). SVM sin PCA detecta 469 de 550 parasitadas con 145 falsos positivos (F1 0.8058). El Random Forest de esa corrida, que no redujo,
+detecta 468 de 550 con 88 falsos positivos (F1 0,846), contra 475 con 108 (F1 0,838) en la corrida sin PCA.
+Esa diferencia proviene de los hiperparámetros sorteados y no del PCA, por lo que no se interpreta como mejora.
+
+Limitación: la búsqueda es aleatoria y al incluir el PCA el espacio crece unas seis veces con las mismas
+iteraciones, de modo que la comparación entre corridas no es controlada. El ruido del procedimiento (hasta 0,06
+de PR-AUC en el SVM sin usar PCA) y el desvío entre particiones (0,10 a 0,16) superan cualquier efecto atribuible
+al PCA.
+
+Decisión: se mantienen los modelos ajustados sin PCA, que tuvieron mayor PR-AUC en validación cruzada. El
+PCA queda documentado como una alternativa evaluada y descartada.
+
 ## 5. Resultados
 
 
