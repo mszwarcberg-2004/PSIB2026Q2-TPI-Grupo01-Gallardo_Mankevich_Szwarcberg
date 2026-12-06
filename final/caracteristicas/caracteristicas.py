@@ -34,7 +34,7 @@ from common.config import DATA_DIR, LABEL_PARASITIZED, LABEL_UNINFECTED
 from common.io_utils import cargar_imagen, cargar_celula
 from final.preparacion_datos.particion import cargar_particion
 from final.segmentacion.segmentar import rutas_final
-from final.caracteristicas.wavelet import wavelet_celula, MADRES, N_NIVELES
+from final.caracteristicas.wavelet import wavelet_celula, nombres_columnas, MADRES, N_NIVELES
 
 # Funciones del TP
 from segmentation.preprocess import mascara_circular
@@ -55,13 +55,15 @@ COLOR_TP = _metodo_tp["sel_color"]    # b_rel_p1, contraste_G_mancha, a_desvio, 
 TEXTURA_TP = _metodo_tp["sel_tex"]    # contrast_d3, entropy_d2, correlation_d1
 
 
-# Función columnas_wavelet: nombres de las columnas de wavelet de una wavelet madre (wav_db2_e1 ... wav_db2_e4)
+# Función columnas_wavelet: nombres de las columnas de wavelet de una wavelet madre.
+# Los nombres los define wavelet.py, así quedan en un solo lugar: son 3 estadísticos (energía, entropía y
+# desvío) por cada uno de los 4 niveles, o sea wav_db2_energia1 ... wav_db2_desvio4.
 def columnas_wavelet(madre):
-    return [f"wav_{madre}_e{nivel}" for nivel in range(1, N_NIVELES + 1)]
+    return nombres_columnas(madre)
 
 
 # Columnas que se guardan en la tabla, además de los datos de cada célula (cell_id, paciente, clase del GT...)
-WAVELET = [c for madre in MADRES for c in columnas_wavelet(madre)]   # las 12 de wavelet
+WAVELET = [c for madre in MADRES for c in columnas_wavelet(madre)]   # 12 por madre, 36 en total
 COLUMNAS_TABLA = COLOR_TP + TEXTURA_TP + ["n_manchas"] + WAVELET
 
 

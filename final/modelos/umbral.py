@@ -44,11 +44,14 @@ from final.modelos.datos import CLASE_POSITIVA, cargar, preparar
 from final.modelos.pipeline import armar_pipeline
 
 CARPETA_RESULTADOS = Path(__file__).resolve().parent / "resultados"
-SUFIJO = "" # Mismo sufijo que en ajuste.py: lee el ajuste con PCA si se coloca "_pca" y guarda los resultados aparte. Si esta vacío, lee los de sin PCA
+SUFIJO = "_pca" # Mismo sufijo que en ajuste.py: lee el ajuste con PCA si se coloca "_pca" y guarda los resultados aparte. Si esta vacío, lee los de sin PCA
 
 N_PARTICIONES = 5
-CONJUNTO_FINAL = "tp+haar"   # el conjunto elegido en ajuste.py
 RECALL_MINIMO = 0.85         # sensibilidad mínima exigida al umbral
+
+# El conjunto de características no se fija a mano: para cada modelo se toma aquel con el que mejor rindió en
+# ajuste.py. Hace falta porque los dos no coinciden: Random Forest rinde mejor con haar y el SVM con db2, así
+# que forzarlos a compartir conjunto dejaría a uno de los dos peor de lo que puede estar.
 
 # Cómo pide cada modelo su puntaje. Random Forest da probabilidad de ser parasitada; el SVM, distancia al margen
 # (se ajustó con probability=False porque calcular probabilidades lo vuelve mucho más lento, y para ordenar
@@ -58,31 +61,40 @@ CLASES = {
     "SVM": (SVC, "decision_function"),
 }
 
-# Función cargar_parametros: lee lo que eligió ajuste.py para un modelo sobre el conjunto final.
-# Devuelve los hiperparámetros del modelo y la cantidad de componentes del PCA (None si no se redujo).
-def cargar_parametros(nombre_modelo):
+# Función cargar_ajuste: lee el archivo que dejó ajuste.py con los resultados de todas las búsquedas.
+def cargar_ajuste():
 
     ruta = CARPETA_RESULTADOS / f"ajuste{SUFIJO}_train.json"
     if not ruta.is_file():
         raise FileNotFoundError(f"Falta {ruta}. Se genera con: python -m final.modelos.ajuste")
 
     with open(ruta, encoding="utf-8") as archivo:
-        ajuste = json.load(archivo)
+        return json.load(archivo)
 
-    clave = f"{nombre_modelo} | {CONJUNTO_FINAL}"
-    if clave not in ajuste:
-        raise KeyError(f"No está '{clave}' en {ruta.name}. Están: {list(ajuste)}")
 
-    return ajuste[clave]["parametros"], ajuste[clave].get("n_componentes")
+# Función mejor_conjunto: de todas las búsquedas de un modelo, devuelve la del conjunto con mejor PR-AUC.
+# Las claves del archivo tienen la forma "Random Forest | tp+haar", así que se filtran por el nombre del modelo.
+# Devuelve el nombre del conjunto, los hiperparámetros, la cantidad de componentes del PCA (None si no se
+# redujo) y el PR-AUC con el que ganó.
+def mejor_conjunto(nombre_modelo, ajuste):
+
+    busquedas = {clave.split(" | ")[1]: valor for clave, valor in ajuste.items()
+                 if clave.split(" | ")[0] == nombre_modelo}
+
+    if not busquedas:
+        raise KeyError(f"No hay búsquedas de '{nombre_modelo}' en el ajuste. Hay: {list(ajuste)}")
+
+    conjunto = max(busquedas, key=lambda c: busquedas[c]["pr_auc"])
+    elegido = busquedas[conjunto]
+
+    return conjunto, elegido["parametros"], elegido.get("n_componentes"), elegido["pr_auc"]
 
 
 # Función puntajes_validacion: devuelve el puntaje de cada célula, dado por un modelo que no vio a su paciente.
 # Es lo que permite elegir el umbral sin mirar test y sin que el modelo se evalúe sobre células que ya entrenó.
-# También devuelve la cantidad de componentes del PCA usada, para informarla.
-def puntajes_validacion(nombre_modelo, X, y, pacientes):
+def puntajes_validacion(nombre_modelo, parametros, n_componentes, X, y, pacientes):
 
     clase, metodo = CLASES[nombre_modelo]
-    parametros, n_componentes = cargar_parametros(nombre_modelo)
 
     modelo = clase(random_state=SEED, **parametros)
     pipeline = armar_pipeline(modelo, n_componentes)
@@ -99,7 +111,7 @@ def puntajes_validacion(nombre_modelo, X, y, pacientes):
     if metodo == "predict_proba":
         puntajes = puntajes[:, 1]
 
-    return puntajes, n_componentes
+    return puntajes
 
 # Función elegir_umbral: recorre todos los umbrales posibles y se queda con el mejor según el criterio.
 # Devuelve el umbral elegido, sus métricas, y la curva completa para graficarla después.
@@ -135,19 +147,27 @@ def elegir_umbral(y, puntajes):
 def calcular_umbrales():
 
     tabla = cargar("train")
-    X, y, pacientes = preparar(tabla, CONJUNTO_FINAL)
+    ajuste = cargar_ajuste()
+
+    # y y pacientes no dependen del conjunto de características, así que se calculan una vez.
+    _, y, pacientes = preparar(tabla, next(iter(ajuste)).split(" | ")[1])
 
     print(f"Umbral sobre train: {len(tabla)} células de {tabla['patient_id'].nunique()} pacientes")
-    print(f"Conjunto {CONJUNTO_FINAL}, sensibilidad mínima exigida {RECALL_MINIMO}\n")
+    print(f"Sensibilidad mínima exigida: {RECALL_MINIMO}\n")
 
     filas = []
     curvas = []
 
     for nombre_modelo in CLASES:
 
+        conjunto, parametros, n_componentes, pr_auc = mejor_conjunto(nombre_modelo, ajuste)
+        X, _, _ = preparar(tabla, conjunto)
+
         print(f"--- {nombre_modelo}")
-        puntajes, n_componentes = puntajes_validacion(nombre_modelo, X, y, pacientes)
+        print(f"    conjunto {conjunto} ({X.shape[1]} características), PR-AUC {pr_auc:.3f}")
         print(f"    PCA: {'no reduce' if n_componentes is None else f'{n_componentes} componentes'}")
+
+        puntajes = puntajes_validacion(nombre_modelo, parametros, n_componentes, X, y, pacientes)
         elegido, curva = elegir_umbral(y, puntajes)
 
         # Cuántas células caen de cada lado con el umbral elegido, para leer el resultado en células y no solo
@@ -163,7 +183,7 @@ def calcular_umbrales():
 
         filas.append({
             "modelo": nombre_modelo,
-            "conjunto": CONJUNTO_FINAL,
+            "conjunto": conjunto,
             "umbral": elegido["umbral"],
             "componentes PCA": "sin PCA" if n_componentes is None else n_componentes,
             **conteos,

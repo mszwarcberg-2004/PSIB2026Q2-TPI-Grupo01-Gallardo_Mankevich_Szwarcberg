@@ -53,7 +53,11 @@ CARPETA_RESULTADOS = Path(__file__).resolve().parent / "resultados"
 SUFIJO = "_pca" # Sufijo de los archivos de salida, para no pisar los resultados del ajuste sin PCA.
 
 N_PARTICIONES = 5
-CONJUNTOS_A_AJUSTAR = ["tp", "tp+haar"]
+# Conjuntos que se ajustan: "tp" como punto de comparación sin wavelet, y las dos wavelets madre que quedaron
+# mejor en el tamizado. Son dos y no una porque cada modelo prefirió una distinta: Random Forest rindió mejor
+# con haar y el SVM con db2, así que se ajustan las dos y decide la validación cruzada. coif1 queda afuera por
+# ser la peor de las tres en los dos modelos.
+CONJUNTOS_A_AJUSTAR = ["tp", "tp+haar", "tp+db2"]
 
 # Los parámetros se escriben con el prefijo "modelo__" porque el modelo es un paso del Pipeline.
 #
@@ -84,16 +88,20 @@ SVM_PARAMETROS = {
 }
 
 # n_iteraciones: cuántas combinaciones se sortean. El SVM lleva menos porque cada ajuste es mucho más lento.
+# Al incorporar PCA a la búsqueda el espacio se multiplicó por 6 (las opciones son no reducir, o 3, 6, 8, 11 y 14
+# componentes), así que la cantidad de combinaciones se subió en la misma proporción. Si no, la búsqueda con PCA
+# exploraría una fracción mucho menor del espacio que la de sin PCA y la comparación entre ambas no sería justa:
+# una caída podría deberse a que PCA no sirve, o simplemente a que se miraron menos combinaciones.
 MODELOS = {
     "Random Forest": {
         "modelo": RandomForestClassifier(random_state=SEED, n_jobs=-1),
         "parametros": RF_PARAMETROS,
-        "n_iteraciones": 30,
+        "n_iteraciones": 90,       # 90 de 3.456 combinaciones posibles
     },
     "SVM": {
         "modelo": SVC(random_state=SEED),      # probability=False: devuelve distancia al margen, es más rápido
         "parametros": SVM_PARAMETROS,
-        "n_iteraciones": 20,
+        "n_iteraciones": 60,       # 60 de 384 combinaciones posibles
     },
 }
 

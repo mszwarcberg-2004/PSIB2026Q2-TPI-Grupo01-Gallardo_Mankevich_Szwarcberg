@@ -1,4 +1,4 @@
-# Función del archivo: característica nueva del final, la energía wavelet de cada eritrocito (DWT 2D).
+# Función del archivo: característica nueva del final, los descriptores wavelet de cada eritrocito (DWT 2D).
 # La usa caracteristicas.py, que arma la tabla de características de todas las células.
 
 # Idea (clase de Wavelet, Parte 1): la DWT pasa la imagen por un filtro pasa-altos y uno pasa-bajos y la submuestrea.
@@ -13,9 +13,11 @@
 #      (unos 8 px de diámetro); más allá de 32 px ya es la célula entera (unos 127 px), no el parásito.
 #   3. Wavelets madre: Haar, Daubechies 2 (db2) y Coiflet 1 (coif1), las tres de la clase. Se calculan las tres
 #      y en la etapa de modelos se elige con train (la clase dice que la limitación es elegir bien la wavelet madre).
-#   4. Energía = promedio de los coeficientes de detalle al cuadrado, sumando las 3 orientaciones (horizontal,
-#      vertical y diagonal). Se suman porque la célula puede estar en cualquier orientación (igual que en la GLCM
-#      del TP, que promedia los 4 ángulos). Es un promedio y no una suma, para que no dependa del tamaño de la célula.
+#   4. Tres descriptores por nivel, los que pide el anteproyecto (ver ESTADISTICOS más abajo): energía, entropía
+#      y desvío estándar. Miden cosas distintas: cuánto detalle hay, cómo está repartido y cuánto varía.
+#   5. Las tres orientaciones (horizontal, vertical y diagonal) se combinan en lugar de usarse por separado.
+#      El anteproyecto las nombraba separadas, pero separar horizontal de vertical sería arbitrario: una célula
+#      puede estar en cualquier orientación, y es la misma razón por la que la GLCM del TP promedia los 4 ángulos.
 
 import warnings
 
@@ -25,10 +27,20 @@ import pywt
 
 N_NIVELES = 4
 MADRES = ["haar", "db2", "coif1"]
+ESTADISTICOS = ["energia", "entropia", "desvio"]
 
 # Erosión de la máscara: la misma que usa la máscara de manchas del TP (C3) para no contar el borde de la célula,
 # que es más oscuro que el citoplasma y daría mucho detalle aunque la célula esté sana
 EROSION = 5
+
+
+# Función nombres_columnas: cómo se llaman las columnas de una wavelet madre en la tabla.
+# Ejemplo para haar: wav_haar_energia1 ... wav_haar_desvio4 (12 columnas por madre).
+# La usa datos.py para armar los conjuntos de características, así los nombres se definen en un solo lugar.
+def nombres_columnas(madre):
+    return [f"wav_{madre}_{est}{nivel}"
+            for nivel in range(1, N_NIVELES + 1)
+            for est in ESTADISTICOS]
 
 
 # Función preparar_verde: canal verde del recorte, con el fondo relleno con la mediana de la célula.
@@ -40,9 +52,37 @@ def preparar_verde(recorte_rgb, mascara):
     return verde
 
 
-# Función energia_wavelet: energía del detalle de cada nivel, para una wavelet madre.
-# Devuelve un diccionario {wav_<madre>_e1: ..., wav_<madre>_e4: ...}. El nivel 1 es el detalle más fino.
-def energia_wavelet(recorte_rgb, mascara, madre):
+# Función descriptores_nivel: los tres estadísticos de un nivel, a partir de sus coeficientes de detalle.
+#   energia  -> promedio de los coeficientes al cuadrado: cuánto detalle hay a esa escala. Es un promedio y no
+#               una suma para que no dependa del tamaño de la célula.
+#   entropia -> entropía de Shannon de la distribución de energía entre los coeficientes. Dice si el detalle está
+#               concentrado en unos pocos puntos (entropía baja, como una mancha de parásito) o repartido por
+#               toda la célula (entropía alta, como el ruido). Se normaliza por log(n) para que no dependa de
+#               cuántos coeficientes hay, que cambia con el tamaño de la célula.
+#   desvio   -> desvío estándar de los coeficientes: cuánto varía el detalle dentro de la célula.
+def descriptores_nivel(coeficientes):
+
+    energia_por_coef = coeficientes ** 2
+
+    # Entropía: se reparte la energía total como si fuera una distribución de probabilidad.
+    total = energia_por_coef.sum()
+    if total > 0 and coeficientes.size > 1:
+        p = energia_por_coef / total
+        p = p[p > 0]                                    # los ceros no aportan (0·log0 = 0)
+        entropia = float(-(p * np.log(p)).sum() / np.log(coeficientes.size))
+    else:
+        entropia = 0.0
+
+    return {
+        "energia": float(energia_por_coef.mean()),
+        "entropia": entropia,
+        "desvio": float(coeficientes.std()),
+    }
+
+
+# Función wavelet_madre: los 12 descriptores (3 estadísticos x 4 niveles) de una wavelet madre.
+# El nivel 1 es el detalle más fino.
+def wavelet_madre(recorte_rgb, mascara, madre):
 
     verde = preparar_verde(recorte_rgb, mascara)
 
@@ -59,23 +99,36 @@ def energia_wavelet(recorte_rgb, mascara, madre):
         warnings.filterwarnings("ignore", message="Level value of")
         coef = pywt.wavedec2(verde, madre, level=N_NIVELES)
 
-    energias = {}
+    resultado = {}
+
     for nivel in range(1, N_NIVELES + 1):
-        horizontal, vertical, diagonal = coef[-nivel]  # coef[-1] es el nivel 1, coef[-2] el nivel 2...
-        detalle = horizontal ** 2 + vertical ** 2 + diagonal ** 2
+
+        horizontal, vertical, diagonal = coef[-nivel]   # coef[-1] es el nivel 1, coef[-2] el nivel 2...
 
         # La máscara se achica al tamaño de los coeficientes de este nivel (cada nivel tiene la mitad de tamaño)
-        dentro_nivel = cv2.resize(dentro, (detalle.shape[1], detalle.shape[0]), interpolation=cv2.INTER_NEAREST) > 0
+        dentro_nivel = cv2.resize(dentro, (horizontal.shape[1], horizontal.shape[0]),
+                                  interpolation=cv2.INTER_NEAREST) > 0
 
-        # Si la célula es muy chica puede no quedar ningún coeficiente adentro: se deja vacío (NaN)
-        energias[f"wav_{madre}_e{nivel}"] = detalle[dentro_nivel].mean() if dentro_nivel.any() else np.nan
+        if not dentro_nivel.any():
+            # Si la célula es muy chica puede no quedar ningún coeficiente adentro: se deja vacío (NaN)
+            for est in ESTADISTICOS:
+                resultado[f"wav_{madre}_{est}{nivel}"] = np.nan
+            continue
 
-    return energias
+        # Las tres orientaciones se juntan en un solo vector de coeficientes: los descriptores se calculan
+        # sobre el conjunto, sin distinguir dirección (decisión 5 del encabezado).
+        coeficientes = np.concatenate([orientacion[dentro_nivel]
+                                       for orientacion in (horizontal, vertical, diagonal)])
+
+        for est, valor in descriptores_nivel(coeficientes).items():
+            resultado[f"wav_{madre}_{est}{nivel}"] = valor
+
+    return resultado
 
 
-# Función wavelet_celula: energía de los 4 niveles para las 3 wavelets madre (12 valores por célula)
+# Función wavelet_celula: los descriptores de las 3 wavelets madre (36 valores por célula)
 def wavelet_celula(recorte_rgb, mascara):
     resultado = {}
     for madre in MADRES:
-        resultado.update(energia_wavelet(recorte_rgb, mascara, madre))
+        resultado.update(wavelet_madre(recorte_rgb, mascara, madre))
     return resultado
