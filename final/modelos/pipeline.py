@@ -12,12 +12,19 @@
 # trata como un hiperparámetro más de la búsqueda, y una de las opciones es no reducir ("passthrough"), de modo
 # que la validación cruzada compara con y sin PCA en la misma corrida.
 
+# Guardado y carga. Los modelos ya entrenados (los que usa predecir_final.py) los deja guardar.py en
+# data/final/modelos/, que no se versiona. Acá están las funciones para encontrarlos y cargarlos, de modo que quien
+# predice no necesite importar el código de evaluación. Los archivos son pickles de joblib: solo hay que cargar
+# los que generó guardar.py, nunca archivos de origen desconocido.
 import numpy as np
 from sklearn.decomposition import PCA
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-from common.config import SEED
+import joblib
+import sklearn
+
+from common.config import DATA_DIR, SEED
 
 
 # Función armar_pipeline: construye el pipeline escalado -> PCA -> modelo.
@@ -45,3 +52,30 @@ def opciones_pca(n_caracteristicas):
     cantidades = np.unique(np.linspace(3, n_caracteristicas - 1, 5).round().astype(int))
 
     return ["passthrough"] + [PCA(n_components=int(k), random_state=SEED) for k in cantidades]
+
+# Carpeta donde guardar.py deja los modelos entrenados (en data/, no se sube al repositorio).
+CARPETA_MODELOS = DATA_DIR / "final" / "modelos"
+
+
+# Función ruta_modelo: dónde está guardado el modelo de un nombre ("Random Forest" -> modelo_random_forest.joblib).
+def ruta_modelo(nombre_modelo):
+
+    return CARPETA_MODELOS / f"modelo_{nombre_modelo.lower().replace(' ', '_')}.joblib"
+
+
+# Función cargar_modelo: carga lo que guardó guardar.py: un diccionario con el pipeline entrenado, el umbral, cómo
+# pedirle el puntaje, las columnas que espera y datos para identificarlo. Avisa si se guardó con otra versión de
+# scikit-learn, porque un modelo guardado con una versión puede comportarse distinto (o fallar) en otra.
+def cargar_modelo(nombre_modelo):
+
+    ruta = ruta_modelo(nombre_modelo)
+    if not ruta.is_file():
+        raise FileNotFoundError(f"Falta {ruta}. Se genera con: python -m final.modelos.guardar")
+
+    guardado = joblib.load(ruta)
+
+    if guardado.get("version_sklearn") != sklearn.__version__:
+        print(f"Aviso: el modelo se guardó con scikit-learn {guardado.get('version_sklearn')} y esta es la "
+              f"{sklearn.__version__}. Conviene volver a correr: python -m final.modelos.guardar")
+
+    return guardado
