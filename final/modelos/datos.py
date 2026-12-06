@@ -41,10 +41,10 @@ CARACTERISTICAS_TP = COLOR_TP + TEXTURA_TP   # las 11 del TP: 8 de color y 3 de 
 CONJUNTOS = {"tp": CARACTERISTICAS_TP}                     # las 11 del TP solas
 
 for _madre in MADRES:                                      # haar, db2, coif1
-    CONJUNTOS[f"tp+{_madre}"] = CARACTERISTICAS_TP + columnas_wavelet(_madre)   # 11 + 4: ¿la wavelet suma?
+    CONJUNTOS[f"tp+{_madre}"] = CARACTERISTICAS_TP + columnas_wavelet(_madre)   # 11 + 12: ¿la wavelet suma?
 
 for _madre in MADRES:
-    CONJUNTOS[_madre] = columnas_wavelet(_madre)           # solo 4: ¿la wavelet reemplaza a las del TP?
+    CONJUNTOS[_madre] = columnas_wavelet(_madre)           # solo 12: ¿la wavelet reemplaza a las del TP?
 
 # Los tres grupos de conjuntos, para leer la comparación: cada uno responde una pregunta distinta.
 CONJUNTO_BASE = "tp"

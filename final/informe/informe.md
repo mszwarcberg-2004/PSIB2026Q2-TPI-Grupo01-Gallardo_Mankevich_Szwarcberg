@@ -145,36 +145,57 @@ A cada célula segmentada se le calculan dos grupos de características:
 
 **1. Las 11 seleccionadas en el TP (8 de color y 3 de textura), calculadas igual que en el TP.**
 - **Color:** `b_rel_p1`, `contraste_G_mancha`, `a_desvio`, `G_hist_0`, `frac_violeta`, `b_desvio`, `b_hist_2` y `a_p95`. Se calculan sobre el recorte normalizado por el fondo (balance de blancos, con la referencia de train del TP).
+
+**Por qué la normalización es por balance de blancos y no de Reinhard.** El anteproyecto preveía usar la normalización de Reinhard en el espacio Lab, y en el TP esta había dado mejor que el balance de blancos (0,884 contra 0,849 de exactitud balanceada). Al implementarla aparecieron tres razones para no hacerlo:
+
+- **Reinhard borra parte de la señal.** Normaliza llevando la media y el desvío Lab de toda la imagen a los de una referencia, y esa imagen incluye las células. Una muestra con mucha parasitemia tiene efectivamente una distribución de color distinta, y Reinhard se la corrige: elimina variabilidad que no es de iluminación sino de lo que se quiere medir. El balance de blancos, en cambio, usa solo el fondo (el plasma), que no contiene información diagnóstica y cuyo color depende únicamente de la luz del microscopio y de la cámara.
+- **La ventaja medida en el TP era sobre otra tarea.** El 0,884 contra 0,849 se midió como exactitud balanceada para distinguir eritrocitos de glóbulos blancos, no parasitados de sanos. No es evidencia directa sobre la tarea de este trabajo.
+- **Cambiar la normalización rompería el baseline.** Los rangos cromáticos del TP (umbrales de oscuro y violeta, y bordes de los histogramas) se calibraron sobre imágenes normalizadas por el fondo. Con otra normalización habría que recalibrarlos, y eso cambiaría `n_manchas`, que es una de las dos condiciones de la regla del TP. El baseline dejaría de ser la regla original sin modificar, que es justamente lo que lo hace válido como punto de comparación.
 - **Textura (GLCM):** `contrast_d3`, `entropy_d2` y `correlation_d1`. Se calculan sobre el canal verde del recorte original.
 - **Por qué no se vuelven a seleccionar:** ya se eligieron en el TP por AUC y sacando las redundantes, solo con sus 6 pacientes de train, que en el final también son de train. Ningún paciente de test intervino. Así el modelo A usa exactamente lo mismo que el TP y la comparación con el baseline es justa.
 - Se calculan importando las funciones del TP sin cambios, y los nombres se leen del archivo del método final del TP. **Comprobación:** en las 1.657 células que el final comparte con el TP, los 11 valores son idénticos a los que guardó el TP.
 - Además se guarda `n_manchas`, que no está entre las 11 (el TP la descartó por redundante con `contraste_G_mancha`) pero la necesita el baseline.
 
-**2. Energía wavelet (técnica nueva del final).**
+**2. Descriptores wavelet (técnica nueva del final).**
 - **Idea:** la transformada wavelet discreta (DWT) separa la imagen en detalles de distintos tamaños. Cada nivel mira detalles del doble de tamaño que el anterior. Una célula sana es lisa (poco detalle). Una parasitada tiene un punto o anillo oscuro, que aumenta el detalle en los niveles del tamaño del parásito.
 - **DWT y no CWT:** la clase presenta la CWT para analizar señales en el tiempo y la DWT para filtrar, comprimir y extraer características. Además, la DWT da pocos números por célula.
 - **Cómo se calcula:**
   - DWT 2D del canal verde del recorte (el mismo canal que la GLCM), con 4 niveles.
   - **4 niveles** cubren detalles de ~2 a ~32 px. La mancha más chica que detecta el TP es de 50 px (~8 px de diámetro); por encima de 32 px ya es la célula entera (~120 px), no el parásito.
-  - **Energía de cada nivel:** promedio de los coeficientes de detalle al cuadrado, sumando las 3 orientaciones (la célula puede estar en cualquier orientación, igual que en la GLCM, que promedia los ángulos). Es un promedio para que no dependa del tamaño de la célula.
+  - **Tres descriptores por nivel**, calculados sobre los coeficientes de detalle:
+    - **Energía:** promedio de los coeficientes al cuadrado. Cuánto detalle hay a esa escala.
+    - **Entropía:** entropía de Shannon de la distribución de energía entre los coeficientes, normalizada por el logaritmo de su cantidad. Dice si el detalle está concentrado en unos pocos puntos (entropía baja, como una mancha de parásito) o repartido por toda la célula (entropía alta, como el ruido).
+    - **Desvío estándar:** cuánto varían los coeficientes.
+  - **Las tres orientaciones se combinan** (horizontal, vertical y diagonal) en lugar de usarse por separado: la célula puede estar en cualquier orientación, así que distinguir horizontal de vertical sería arbitrario. Es la misma razón por la que la GLCM promedia los cuatro ángulos.
   - **Solo dentro de la célula:** el fondo negro del recorte se rellena con la mediana de la célula (si no, el salto al negro sería el detalle más grande), y se ignoran los 5 px del borde, igual que la máscara de manchas del TP (el borde es más oscuro que el citoplasma).
-- **Wavelet madre:** la clase señala que la principal limitación es elegirla bien. Por eso se calculan tres de las que muestra la clase (Haar, Daubechies 2 y Coiflet 1) y se elige una en la etapa de modelos, con train.
+- **Wavelet madre:** la clase señala que la principal limitación es elegirla bien. Por eso se calculan tres de las que muestra la clase (Haar, Daubechies 2 y Coiflet 1) y se elige una en la etapa de modelos, con train. Son 12 descriptores por wavelet madre, 36 por célula.
 - **Limitación menor:** en 34 de las 15.218 células (0,2 %), las de menos de 80 px de lado, el nivel 4 de Coiflet 1 queda influido por el borde del recorte, porque es la wavelet más ancha. Con Haar y db2 no pasa.
 
 **Chequeo antes de entrenar: ¿cada característica separa por sí sola?** AUC de cada característica en las células de train con clase del GT (550 parasitadas y 14.263 no infectadas). 0,5 = no separa, 1 = separa perfecto.
 
-| Características del TP | AUC | | Wavelet | Nivel 1 | Nivel 2 | Nivel 3 | Nivel 4 |
-|---|---|---|---|---|---|---|---|
-| `b_rel_p1` | 0,972 | | Haar | 0,950 | **0,970** | 0,957 | 0,908 |
-| `contrast_d3` | 0,970 | | db2 | 0,873 | 0,939 | **0,960** | 0,959 |
-| `a_desvio` | 0,966 | | coif1 | 0,865 | 0,916 | 0,957 | **0,963** |
-| `contraste_G_mancha` | 0,949 | | | | | | |
-| `b_desvio` · `correlation_d1` · `G_hist_0` | 0,90 – 0,91 | | | | | | |
-| `frac_violeta` · `entropy_d2` · `a_p95` · `b_hist_2` | 0,79 – 0,87 | | | | | | |
+| Características del TP | AUC |
+|---|---|
+| `b_rel_p1` | 0,972 |
+| `contrast_d3` | 0,970 |
+| `a_desvio` | 0,966 |
+| `contraste_G_mancha` | 0,949 |
+| `b_desvio` · `correlation_d1` · `G_hist_0` | 0,90 – 0,91 |
+| `frac_violeta` · `entropy_d2` · `a_p95` · `b_hist_2` | 0,79 – 0,87 |
+
+| Wavelet | Descriptor | Nivel 1 | Nivel 2 | Nivel 3 | Nivel 4 |
+|---|---|---|---|---|---|
+| Haar | energía / desvío | 0,950 | **0,970** | 0,957 | 0,908 |
+| | entropía | **0,975** | 0,972 | 0,934 | 0,820 |
+| db2 | energía / desvío | 0,873 | 0,939 | **0,960** | 0,959 |
+| | entropía | 0,965 | 0,907 | 0,945 | 0,949 |
+| coif1 | energía / desvío | 0,865 | 0,916 | 0,957 | **0,963** |
+| | entropía | 0,940 | 0,909 | 0,952 | 0,957 |
 
 - **Las del TP siguen separando bien con 25 pacientes** (en el TP: `b_rel_p1` 0,974 y `contrast_d3` 0,984). Tiene sentido reusarlas.
-- **La wavelet separa tan bien como las mejores del TP**, y siempre es mayor en las parasitadas, como se esperaba.
-- **Pero esto no dice si la wavelet suma.** Su correlación con `contrast_d3` es de 0,75 a 0,84: en parte miden lo mismo (cuánto cambia la intensidad entre píxeles cercanos). Si suma o no se responde comparando el modelo con y sin wavelet (sección 4.7).
+- **La wavelet separa tan bien como las mejores del TP.** La energía y el desvío son siempre mayores en las parasitadas; la entropía, siempre menor, como se esperaba: en una parasitada el detalle se concentra en la mancha en lugar de repartirse.
+- **El desvío no aporta nada nuevo: es la raíz cuadrada de la energía.** Los coeficientes de detalle salen de un filtro pasa-altos, así que tienen media cero, y en ese caso el desvío es exactamente la raíz del promedio de cuadrados. La correlación entre ambos es de 0,99999 y por eso tienen el mismo AUC en los 12 casos. Se calcula igual, pero la selección por correlación lo descarta.
+- **La entropía sí mide algo distinto.** La energía correlaciona 0,94 con `contrast_d3`: las dos miden cuánto cambia la intensidad entre píxeles cercanos, de modo que la energía repite lo que la GLCM ya aportaba. La entropía correlaciona solo 0,67 con `contrast_d3`, porque no mide cuánto detalle hay sino cómo está repartido.
+- **Esto todavía no dice si la wavelet suma al modelo.** Eso se responde comparando el modelo con y sin wavelet (sección 4.7).
 
 **Punto de partida: el baseline en train.** La regla del TP (`n_manchas ≥ 1` y `contrast_d3 ≥ 0,709`), aplicada sin cambios a las células de train:
 
@@ -197,16 +218,13 @@ Esas 405 no desaparecen del problema: en una imagen nueva el algoritmo las va a 
 
 **Agrupación por paciente.** Toda la validación cruzada agrupa las células por paciente. Las de un mismo frotis comparten condiciones de tinción, así que si quedaran repartidas entre entrenamiento y validación el modelo podría estar reconociendo la preparación en lugar del parásito, y el resultado daría mejor de lo que realmente es.
 
-**Qué se compara.** Sobre las mismas células se arman siete conjuntos de características, que se diferencian solo en las columnas que recibe el modelo. Cuatro combinan las del TP con la wavelet, y otros tres (`haar`, `db2` y `coif1`) usan solo las 4 características de wavelet, para responder si la wavelet puede reemplazar a las del TP. La tabla muestra los cuatro primeros:
+**Qué se compara.** Sobre las mismas células se arman siete conjuntos de características, que se diferencian solo en las columnas que recibe el modelo. Uno son las 11 del TP solas, tres les agregan los 12 descriptores de una wavelet madre, y los últimos tres usan solo los 12 de wavelet, para responder si la wavelet puede reemplazar a las del TP en lugar de complementarlas.
 
 | Conjunto | Características | Para qué sirve |
 |---|---|---|
 | `tp` | las 11 del TP | punto de comparación: lo mismo que ya se tenía |
-| `tp+haar` | las 11 + 4 niveles de Haar | ¿suma la wavelet? ¿con qué madre? |
-| `tp+db2` | las 11 + 4 niveles de db2 | ídem |
-| `tp+coif1` | las 11 + 4 niveles de coif1 | ídem |
-
-Comparar `tp` contra los otros tres responde las dos preguntas que quedaron abiertas en 4.6: si la energía wavelet aporta algo por encima de las características del TP, y cuál de las tres wavelets madre conviene. Las dos se deciden con train.
+| `tp+haar` · `tp+db2` · `tp+coif1` | las 11 + los 12 de una wavelet | ¿suma la wavelet? ¿con qué wavelet madre? |
+| `haar` · `db2` · `coif1` | solo los 12 de una wavelet | ¿puede reemplazar a las del TP? |
 
 No entran como características `n_manchas` (no es una de las 11, la usa solo el baseline) ni el área y la circularidad (en el TP el área daba AUC 0,52, o sea que no separa las clases).
 
@@ -215,92 +233,82 @@ No entran como características `n_manchas` (no es una de las 11, la usa solo el
 - ROC-AUC se puede calcular, pero con 3,7 % de parasitadas da siempre alto y no distingue: Random Forest da 0,981 y Naive Bayes 0,977, mientras que en PR-AUC son 0,805 y 0,564. La especificidad se reparte entre 14.263 células sanas, así que cien falsos positivos casi no la mueven. La precisión sí los castiga.
 - Se reportan las dos, pero se decide por PR-AUC.
 
-**Tamizado: seis familias con sus parámetros por defecto.** Validación cruzada de 5 particiones agrupadas por paciente, sobre los siete conjuntos (la tabla muestra los cuatro que incluyen las características del TP; los de wavelet sola están en `comparacion_train.csv` y en la comparación que sigue). PR-AUC medio entre particiones:
+**Tamizado: seis familias con sus parámetros por defecto.** Validación cruzada de 5 particiones agrupadas por paciente, sobre los siete conjuntos. PR-AUC medio entre particiones:
 
-| Familia | tp | tp+haar | tp+db2 | tp+coif1 |
-|---|---|---|---|---|
-| Random Forest | 0,805 | **0,815** | 0,797 | 0,812 |
-| SVM | 0,746 | 0,743 | 0,752 | 0,742 |
-| Regresión logística | 0,728 | 0,718 | 0,730 | 0,739 |
-| K vecinos | 0,670 | 0,682 | 0,696 | 0,700 |
-| Naive Bayes | 0,564 | 0,498 | 0,502 | 0,495 |
-| Árbol de decisión | 0,382 | 0,402 | 0,415 | 0,380 |
+| Familia | tp | tp+haar | tp+db2 | tp+coif1 | haar | db2 | coif1 |
+|---|---|---|---|---|---|---|---|
+| Random Forest | 0,805 | **0,819** | 0,812 | 0,815 | 0,640 | 0,676 | 0,660 |
+| SVM | 0,746 | 0,790 | **0,806** | 0,774 | 0,614 | 0,667 | 0,659 |
+| Regresión logística | 0,728 | 0,730 | 0,733 | 0,746 | 0,571 | 0,666 | 0,674 |
+| K vecinos | 0,670 | 0,695 | 0,706 | 0,707 | 0,534 | 0,591 | 0,560 |
+| Naive Bayes | 0,564 | 0,454 | 0,463 | 0,469 | 0,473 | 0,509 | 0,522 |
+| Árbol de decisión | 0,382 | 0,380 | 0,397 | 0,405 | 0,323 | 0,342 | 0,330 |
 
-Random Forest gana en los cuatro conjuntos y SVM queda segundo. Son familias distintas (ensamble de árboles contra máximo margen con kernel), así que se sigue con esas dos.
+Random Forest gana y SVM queda segundo. Son familias distintas (un ensamble de árboles y un clasificador de máximo margen con kernel), así que se sigue con esas dos. Las dos últimas, Naive Bayes y árbol de decisión solo, quedan muy por debajo: el árbol solo porque un único árbol se sobreajusta a los pacientes que vio, y Naive Bayes porque supone que las características son independientes entre sí, y acá no lo son.
 
-**¿La wavelet suma o reemplaza?** Las dos preguntas que quedaron abiertas en 4.6 se responden comparando conjuntos.
+**¿La wavelet suma o reemplaza?**
 
 | | Random Forest | SVM | Regresión logística |
 |---|---|---|---|
-| Agregar wavelet a las del TP | +0,010 | +0,006 | +0,011 |
-| Usar wavelet sola, sin las del TP | −0,225 | −0,165 | −0,132 |
+| Agregar la mejor wavelet a las del TP | +0,014 | +0,060 | +0,018 |
+| Usar wavelet sola, sin las del TP | −0,129 | −0,079 | −0,054 |
 
-- **No suma**: las diferencias son de una centésima, contra un desvío entre particiones de 0,11 a 0,21. Está dentro del ruido.
-- **No reemplaza**: con las 4 características de wavelet solas el desempeño cae más de 0,13 en todas las familias.
-- **Por qué**: la energía wavelet correlaciona 0,75–0,84 con `contrast_d3` (sección 4.6). Las dos miden cuánto cambia la intensidad entre píxeles cercanos, así que la wavelet repite información que la GLCM ya aportaba, en lugar de agregar una nueva.
+- **Suma, y en el SVM bastante.** Al SVM le aporta 0,060, que lo lleva de 0,746 a 0,806, casi al nivel de Random Forest. A Random Forest le aporta poco, 0,014.
+- **La diferencia entre ambos tiene sentido.** Random Forest arma su frontera con cortes sucesivos sobre una característica por vez, así que puede recuperar por su cuenta buena parte de lo que la wavelet explicita. El SVM construye una frontera global en el espacio transformado por el kernel, y ahí sí le cambia que la información venga dada.
+- **No reemplaza.** Con los 12 descriptores de wavelet solos el desempeño cae entre 0,05 y 0,13 según la familia: describen bien la textura, pero sin la información de color del TP no alcanzan.
+- **El aporte viene de la entropía, no de la energía.** La energía correlaciona 0,94 con `contrast_d3`, de modo que repite lo que la GLCM ya daba; la entropía correlaciona 0,67 y agrega una dimensión nueva, cuán concentrado está el detalle dentro de la célula.
 
-**Ajuste de hiperparámetros.** Se ajustan los dos modelos sobre los dos conjuntos extremos de la pregunta anterior: `tp` (sin wavelet) y `tp+haar` (la mejor de las tres wavelets). Búsqueda aleatoria con la misma validación cruzada por paciente y PR-AUC como métrica. Se sortean combinaciones en lugar de probarlas todas porque el espacio es grande y el SVM es lento con 14.813 células. El desbalance se trata acá: `class_weight` entra como un parámetro más, de modo que lo decida la validación cruzada y no nosotras.
+**Ajuste de hiperparámetros.** Se ajustan los dos modelos sobre tres conjuntos: `tp`, como punto de comparación sin wavelet, y `tp+haar` y `tp+db2`, que fueron los mejores del tamizado (coif1 queda afuera por ser el peor de los tres en ambos modelos). La búsqueda sortea combinaciones del espacio de parámetros en lugar de recorrerlo entero, un procedimiento estándar que encuentra combinaciones tan buenas como la búsqueda exhaustiva con muchas menos pruebas (Bergstra y Bengio, 2012), y usa la misma validación cruzada por paciente y PR-AUC como métrica. El desbalance se trata acá: `class_weight` entra como un parámetro más, de modo que lo decida la validación cruzada y no nosotras. La reducción de dimensionalidad también entra a la búsqueda como un parámetro más (sección 4.8).
 
-Random Forest, 30 combinaciones sorteadas:
+Random Forest:
 
 | Parámetro | Valores probados | Qué controla | Elegido (`tp+haar`) |
 |---|---|---|---|
-| `n_estimators` | 200, 400, 600, 800 | cuántos árboles | 600 |
-| `max_depth` | sin límite, 10, 20, 30 | hasta dónde crece cada árbol | 30 |
+| `n_estimators` | 200, 400, 600, 800 | cuántos árboles | 200 |
+| `max_depth` | sin límite, 10, 20, 30 | hasta dónde crece cada árbol | sin límite |
 | `min_samples_leaf` | 1, 2, 5, 10 | mínimo de células en una hoja | 5 |
-| `max_features` | `sqrt`, `log2`, 0,3 | cuántas características mira cada corte | `sqrt` |
-| `class_weight` | ninguno, `balanced`, `balanced_subsample` | cuánto pesa la clase minoritaria | `balanced` |
+| `max_features` | `sqrt`, `log2`, 0,3 | cuántas características mira cada corte | `log2` |
+| `class_weight` | ninguno, `balanced`, `balanced_subsample` | cuánto pesa la clase minoritaria | ninguno |
 
-SVM, 20 combinaciones sorteadas:
+SVM:
 
-| Parámetro | Valores probados | Qué controla | Elegido (`tp+haar`) |
+| Parámetro | Valores probados | Qué controla | Elegido (`tp+db2`) |
 |---|---|---|---|
-| `C` | 0,1, 1, 10, 100 | cuánto se penaliza equivocarse | 0,1 |
-| `gamma` | `scale`, `auto`, 0,01, 0,1 | hasta dónde llega la influencia de cada célula | `scale` |
+| `C` | 0,1, 1, 10, 100 | cuánto se penaliza equivocarse | 1 |
+| `gamma` | `scale`, `auto`, 0,01, 0,1 | hasta dónde llega la influencia de cada célula | 0,1 |
 | `kernel` | `rbf`, `linear` | frontera curva o recta | `rbf` |
 | `class_weight` | ninguno, `balanced` | cuánto pesa la clase minoritaria | ninguno |
 
-Dos observaciones sobre lo que eligió el SVM. Tomó el `C` más chico del rango, es decir la frontera más suave, lo que sugiere que podrían convenir valores todavía menores; y eligió los mismos parámetros en los dos conjuntos. Además dejó `class_weight` sin usar en ambos: para PR-AUC le conviene no pesar las clases, al contrario que a Random Forest.
+Resultado del ajuste:
 
-| Conjunto | Modelo | PR-AUC | Desvío | Por defecto |
-|---|---|---|---|---|
-| tp+haar | Random Forest | **0,825** | **0,110** | 0,815 (+0,010) |
-| tp | Random Forest | 0,809 | 0,133 | 0,805 (+0,004) |
-| tp+haar | SVM | 0,768 | 0,154 | 0,743 (+0,025) |
-| tp | SVM | 0,764 | 0,172 | 0,746 (+0,018) |
+| Conjunto | Random Forest | SVM |
+|---|---|---|
+| `tp` | 0,811 | 0,764 |
+| `tp+haar` | **0,831** | 0,790 |
+| `tp+db2` | 0,819 | **0,810** |
 
-- El ajuste aporta poco en Random Forest (+0,004 y +0,010) y algo más en SVM (+0,018 y +0,025), lo esperable: Random Forest rinde bien con los parámetros por defecto.
-- **Con los hiperparámetros ya ajustados la wavelet sigue sin mejorar de forma significativa**: +0,016 en Random Forest y +0,004 en SVM, contra desvíos de 0,11 y 0,15.
-
-**Qué se elige y por qué.** Los dos modelos finales son Random Forest y SVM sobre `tp+haar`. La mejora de la wavelet está dentro del ruido, pero fue positiva en las cuatro comparaciones (dos con parámetros por defecto y dos ajustados), `tp+haar` tiene el menor desvío entre particiones de las cuatro combinaciones, y el costo son 4 características más. Se deja constancia de que la diferencia con `tp` no es significativa: un modelo con las 11 características del TP habría dado prácticamente lo mismo.
+- Cada modelo rinde mejor con una wavelet madre distinta: Random Forest con Haar y el SVM con db2. Por eso cada uno se queda con la suya en lugar de forzarlos a compartir conjunto.
+- **Con los hiperparámetros ajustados la wavelet sigue sumando**: Random Forest pasa de 0,811 a 0,831 y el SVM de 0,764 a 0,810.
+- `class_weight` quedó sin usar en los dos modelos: para PR-AUC les conviene no pesar las clases.
 
 **Umbral de decisión.** Los modelos no dicen "parasitada" o "sana": devuelven un puntaje por célula (Random Forest una probabilidad, el SVM la distancia al margen). Hasta acá no hizo falta fijar un umbral porque PR-AUC resume el desempeño a lo largo de todos los umbrales posibles, pero para clasificar hay que elegir uno.
 
 - **Criterio:** el umbral que maximiza F1 entre los que alcanzan al menos 0,85 de sensibilidad. La restricción es clínica: una parasitada que se pierde es un paciente infectado que no se detecta, mientras que un falso positivo se descarta en una revisión posterior.
 - **Sobre qué datos:** sobre las predicciones de validación cruzada, no sobre el modelo entrenado con todo train. Cada célula recibe el puntaje de un modelo que no vio a su paciente. Si el umbral se eligiera sobre predicciones de células que el modelo ya entrenó, quedaría ajustado de más y en test rendiría peor de lo esperado.
 
-**Comparación contra el baseline.** Las tres filas están calculadas sobre las mismas 14.813 células de train y salen de `umbral_train.csv`. La regla del TP se aplica con `baseline.py`, que lee sus dos condiciones (`n_manchas >= 1` y `contrast_d3 >= 0,709`) del archivo donde el TP las dejó guardadas, en lugar de reescribirlas, para que las dos versiones no se desincronicen:
+**Comparación contra el baseline.** Las tres filas están calculadas sobre las mismas 14.813 células de train y salen de `umbral_pca_train.csv`. La regla del TP se aplica con `baseline.py`, que lee sus dos condiciones (`n_manchas >= 1` y `contrast_d3 >= 0,709`) del archivo donde el TP las dejó guardadas, en lugar de reescribirlas, para que las dos versiones no se desincronicen:
 
-| | Umbral | Parasitadas detectadas | Falsos positivos | Precisión | Sensibilidad | F1 |
-|---|---|---|---|---|---|---|
-| Baseline (regla del TP) | fijo | 419 de 550 | 142 | 0,747 | 0,762 | 0,754 |
-| SVM | −0,491 | 469 de 550 | 145 | 0,764 | 0,853 | 0,806 |
-| Random Forest | 0,687 | **475 de 550** | **108** | **0,815** | **0,864** | **0,838** |
+| | Conjunto | Umbral | Parasitadas detectadas | Falsos positivos | Precisión | Sensibilidad | F1 |
+|---|---|---|---|---|---|---|---|
+| Baseline (regla del TP) | regla fija | — | 419 de 550 | 142 | 0,747 | 0,762 | 0,754 |
+| SVM | `tp+db2` | −0,313 | 468 de 550 | 180 | 0,722 | 0,851 | 0,781 |
+| Random Forest | `tp+haar` | 0,410 | **468 de 550** | **96** | **0,830** | 0,851 | **0,840** |
 
-- **Random Forest mejora en las dos direcciones a la vez:** detecta 56 parasitadas más que la regla y comete 34 falsos positivos menos. El F1 sube de 0,754 a 0,838.
-- El SVM detecta 50 parasitadas más que la regla, pero con la misma cantidad de falsos positivos: mejora la sensibilidad sin mejorar la precisión.
+- **Random Forest mejora en las dos direcciones a la vez:** detecta 49 parasitadas más que la regla y comete 46 falsos positivos menos. El F1 sube de 0,754 a 0,840.
+- **El SVM mejora la sensibilidad pero no la precisión.** Detecta las mismas 468 parasitadas que Random Forest, pero necesita casi el doble de falsos positivos para llegar a esa sensibilidad. Tiene mejor PR-AUC que en los conjuntos sin wavelet, pero en el punto de operación que pide el criterio queda por detrás.
 - **La comparación es conservadora:** los umbrales de la regla se ajustaron en el TP con 6 de estos mismos 25 pacientes, así que juega con ventaja, mientras que los modelos están medidos con validación cruzada, es decir sobre pacientes que no vieron. Aun así la regla pierde en las dos métricas.
 
-**Cómo correrlo** (en este orden, porque cada archivo lee lo que dejó el anterior):
-
-```
-python -m final.modelos.comparar    # tamizado de las seis familias
-python -m final.modelos.ajuste      # ajuste de hiperparámetros de Random Forest y SVM
-python -m final.modelos.umbral      # umbral de decisión de cada modelo
-python -m final.modelos.baseline    # regla del TP sobre las mismas células
-```
-
-Todo se guarda en `final/modelos/resultados/`. `ajuste.py` lee `comparacion_train.csv` solo para comparar contra los parámetros por defecto, y `umbral.py` lee los parámetros elegidos de `ajuste_train.json`. Los modelos finales se corren con `USAR_PCA = False` en `ajuste.py` y `SUFIJO = ""` en `umbral.py` (ver 4.8).
+**Modelo final: Random Forest sobre `tp+haar`.** Es el mejor en PR-AUC (0,831), el de menor desvío entre particiones y el mejor en el punto de operación (F1 0,840). El SVM se conserva como segundo modelo, de una familia distinta, y se reporta junto a él.
 
 **Lo que sigue:** la evaluación completa con intervalos de confianza (secciones 4.9 y 5) y, una única vez al final, la de test.
 
