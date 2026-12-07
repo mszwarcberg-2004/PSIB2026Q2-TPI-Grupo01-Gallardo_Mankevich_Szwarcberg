@@ -1,0 +1,7 @@
+modelo,tipo de error,baseline,el modelo también lo comete,el modelo lo corrige,solo lo comete el modelo
+Random Forest,FP sana,25,14,11,10
+Random Forest,FP sin pareja,2,1,1,0
+Random Forest,FN clasificación,26,17,9,1
+SVM,FP sana,25,12,13,9
+SVM,FP sin pareja,2,2,0,1
+SVM,FN clasificación,26,18,8,1

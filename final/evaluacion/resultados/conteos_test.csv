@@ -1,0 +1,8 @@
+nivel,modelo,VP,FP,FN,VN
+2. Detección de células,(común a los tres),4446,104,238,
+3. Clasificación,Random Forest,43,24,18,4361.0
+3. Clasificación,SVM,42,21,19,4364.0
+3. Clasificación,Baseline (regla del TP),35,25,26,4360.0
+4. Detección final de parasitadas,Random Forest,43,25,19,
+4. Detección final de parasitadas,SVM,42,24,20,
+4. Detección final de parasitadas,Baseline (regla del TP),35,27,27,

@@ -1,0 +1,9 @@
+patient_id,estado,gt_eritrocitos,gt_parasitadas,parasitadas no detectadas,FP RF,FN cls RF,FP SVM,FN cls SVM,FP Base,FN cls Base
+244C7NthinF,sano,585,0,0,10,0,8,0,9,0
+150C49P10thinF,infectado,668,25,1,5,14,4,15,4,19
+343C160P121ThinF,infectado,442,2,0,3,1,2,1,2,1
+228C86P47ThinF,infectado,738,2,0,2,0,3,0,2,0
+153C52P13thinF,infectado,567,18,0,2,1,3,1,1,5
+302C210ThinF,sano,771,0,0,2,0,1,0,7,0
+274C126P87ThinF,infectado,414,12,0,1,1,2,1,1,1
+156C55P16thinF,infectado,499,3,0,0,1,1,1,1,0

@@ -135,7 +135,7 @@ Se usa la segmentación del TP sin cambios (justificada en el TP). Sobre la imag
 - La **clasificación célula a célula** se evalúa solo sobre las células con pareja en el GT (las únicas con clase conocida).
 - La **parasitemia** estimada sí incluye todas las células detectadas, así que esos errores de segmentación pueden afectarla un poco.
 
-Test no se segmentó todavía: se hace una única vez al final, desde `main_final.py`.
+Test se segmentó una única vez al final, desde `main_final.py`: IoU 0,817 y F1 de detección 0,963, prácticamente igual que train (sección 5.4).
 
 **Cómo correrlo:** `python -m final.segmentacion.segmentar` (solo train). Deja los recortes y máscaras de cada célula y su lista con la clase del GT en `data/final/segmentacion/train/` (no se suben), y las métricas por imagen y por paciente en `final/segmentacion/resultados/`.
 
@@ -595,21 +595,43 @@ Opciones: `--modelo SVM` (por defecto Random Forest), `--n` (cantidad de recorte
 
 ### 5.4 Resultados en test
 
-_Pendiente: se corre una única vez, con todo fijado._ Se reportan las mismas tablas que en 5.1 y 5.2 (los cinco niveles, intervalos por bootstrap de pacientes, diferencias contra el baseline y análisis de errores), y se las compara con las de train. Hay que tener presente que test tiene 8 pacientes y 62 parasitadas, con una proporción de parasitadas menor que train (1,3 % contra 3,9 %): la precisión y el F1 van a salir más bajos por eso (sección 4.2), y los intervalos, más anchos. Cómo se corre, en orden:
+Test se evaluó **una única vez**, con todo fijado en train: características, hiperparámetros y umbrales. Cada modelo se entrenó con todas las células de train y se aplicó a test sin cambios, y la regla del TP se aplicó igual que en train. Después de ver test no se modificó nada. Test tiene 8 pacientes que no intervinieron en ninguna decisión: 6 infectados y 2 sanos, con 62 parasitadas en el GT. Los intervalos son del 95 % por bootstrap de pacientes.
 
-```
-# 1. En final/main_final.py poner EVALUACION_FINAL = True y correr (segmenta test y calcula sus características):
-python -m final.main_final
-# 2. Con todo fijado, evaluar y analizar los errores de test (una sola vez):
-python -m final.evaluacion.evaluar test --congelado
-python -m final.evaluacion.errores test
-# 3. Figuras de test (opcional):
-python -m final.figuras recortes --split test --congelado
-```
+**Resultados** (entre paréntesis, el valor de train de la sección 5.1):
 
-Hoy `main_final.py` cubre la partición, la segmentación y las características; el resto de los pasos se corre archivo por archivo, como en la guía de ejecución.
+| | Random Forest | SVM | Regla del TP |
+|---|---|---|---|
+| Segmentación (común) | IoU 0,817 [0,794–0,832] (0,821) · detección de células F1 0,963 (0,960) | | |
+| Clasificación: precisión | 0,642 [0,300–0,842] (0,830) | 0,667 (0,722) | 0,583 (0,747) |
+| Clasificación: sensibilidad | 0,705 [0,462–0,931] (0,851) | 0,689 (0,851) | 0,574 (0,762) |
+| Clasificación: **F1** | **0,672** [0,390–0,864] (0,840) | 0,677 [0,405–0,863] (0,781) | 0,579 [0,286–0,811] (0,754) |
+| Clasificación: ROC-AUC | 0,865 [0,720–0,999] (0,981) | 0,863 (0,964) | no aplica |
+| Detección final: F1 | 0,662 [0,378–0,857] (0,797) | 0,656 (0,740) | 0,565 (0,715) |
+| Δ F1 contra la regla (clasificación) | +0,093 [−0,010; 0,171] (+0,086, significativa) | +0,099 [−0,002; 0,181] | — |
+| Parasitemia, infectados: error absoluto medio (pp) | 0,47 [0,18–0,92] (0,91) | 0,53 (1,69) | 0,65 (1,56) |
+| Parasitemia, sanos: parasitemia falsa (pp) | 1,00 [0,25–1,75] (0,40) | 0,76 (0,48) | 1,23 (1,08) |
 
+**Errores** (`python -m final.evaluacion.errores test`). De las 62 parasitadas, la segmentación pierde solo 1; el resto de los errores es del clasificador. El Random Forest comete 18 falsos negativos y 25 falsos positivos, concentrados en dos pacientes:
 
+| Paciente | Estado | Parasitadas | FN Random Forest | FP Random Forest | FN regla | FP regla |
+|---|---|---|---|---|---|---|
+| 150C49P10thinF | infectado | 25 | **14** | 5 | 19 | 4 |
+| 244C7NthinF | sano | 0 | 0 | **10** | 0 | 9 |
+| Los otros 6 | | 37 | 4 | 10 | 7 | 14 |
+
+Respecto de la regla del TP, el Random Forest corrige 9 de sus 26 falsos negativos (agrega 1) y 11 de sus 25 falsos positivos de células sanas (agrega 10).
+
+**Por qué los resultados son estos.**
+1. **La segmentación generaliza.** Da lo mismo en test que en train, y pierde una sola parasitada. Todo lo que cambia entre train y test es del clasificador.
+2. **La precisión baja por el desbalance, no porque el modelo marque más células sanas.** La tasa de falsos positivos del Random Forest es incluso menor en test (0,55 % de las células sanas) que en train (0,67 %). Lo que cambia es la proporción de parasitadas: 1,4 % en test contra 3,7 % en train, así que cada falso positivo pesa más (sección 4.2). Con la proporción de train, la misma sensibilidad y la misma tasa de falsos positivos darían una precisión de 0,83, igual a la de train.
+3. **La sensibilidad sí baja, y casi todo viene de un paciente.** El 150C49P10thinF tiene 25 parasitadas y el modelo detecta 10. Es difícil para cualquier método: la regla del TP detecta solo 5. Sin ese paciente, la sensibilidad del Random Forest es 0,89 (33 de 37), en línea con train. Esto también explica la baja de la ROC-AUC, que no depende del desbalance: el puntaje mediano de las parasitadas de ese paciente es 0,03 (el modelo las ve como claramente sanas), y sin él la ROC-AUC sube a 0,989, igual que en train (0,981). Esas parasitadas tienen algo distinto de las de train, que habría que mirar en las imágenes.
+4. **La ventaja sobre la regla del TP se mantiene, pero con 8 pacientes no alcanza para afirmarla.** El Random Forest supera a la regla por +0,093 de F1, lo mismo que en train (+0,086), sobre todo porque detecta más parasitadas. Sin embargo, el intervalo roza el cero ([−0,010; 0,171]). Con 8 pacientes y 62 parasitadas, un solo paciente mueve mucho el resultado, y el intervalo es más ancho que en train.
+5. **El SVM empata con el Random Forest en test** (0,677 contra 0,672, una diferencia mínima). No cambia la elección: el modelo final se eligió con train, y la sección 4.11 muestra que el Random Forest es mucho más robusto a la compresión.
+6. **Parasitemia.** En los 6 infectados, el Random Forest le erra en promedio 0,47 puntos porcentuales, mejor que la regla (0,65). En los 2 sanos marca una parasitemia falsa del 1 %, casi toda del paciente 244C7NthinF (10 falsos positivos). Ahí también falla la regla (9), lo que sugiere artefactos de tinción en esas imágenes. Con solo 2 sanos, este número es muy incierto: en 86 de los 1000 remuestreos no salió ningún sano.
+
+**Conclusión.** En pacientes nuevos, el algoritmo mantiene el mismo comportamiento que en train: la segmentación es estable, el clasificador marca células sanas en la misma proporción y supera a la regla del TP por un margen similar. Las métricas más bajas se explican por la menor proporción de parasitadas de test (precisión) y por un paciente difícil (sensibilidad). Con 8 pacientes, la ventaja sobre la regla no llega a ser significativa.
+
+**Cómo se corrió** (una sola vez): `EVALUACION_FINAL = True` en `final/main_final.py` y `python -m final.main_final` (segmenta test y calcula sus características); después `python -m final.evaluacion.evaluar test --congelado` y `python -m final.evaluacion.errores test`. Los resultados quedan en `final/evaluacion/resultados/*_test.csv`.
 
 
 ## 6. Conclusión
@@ -641,7 +663,7 @@ Todos los comandos se corren **desde la carpeta principal del repo**, con el ent
 
 Notas:
 - **La partición no se vuelve a correr.** Se sorteó una sola vez y el resultado está en `final/preparacion_datos/subset_final.csv` (sección 4.2), que sí se sube al repositorio. El resto del código lo lee con `cargar_particion(split)`.
-- **Atajo:** `python -m final.main_final` lee la partición y corre los pasos 2, 3 y 14 de la tabla (segmentación, características y compresión). Los modelos, la evaluación y las figuras todavía se corren archivo por archivo.
+- **Atajo:** `python -m final.main_final` corre todo el pipeline de una vez: segmentación, características, modelos (regla del TP y modelos finales), evaluación y errores de train, compresión, y test (segmentación, características, evaluación y errores). Por defecto usa los hiperparámetros y umbrales ya elegidos; con `RECALCULAR_MODELOS = True` vuelve a correr también los pasos 5 a 7, que tardan horas. Las figuras se generan aparte (paso 12).
 - **Test está bloqueado:** `segmentar.py` y `caracteristicas.py` no aceptan test salvo desde `main_final.py` con `EVALUACION_FINAL = True`, y `evaluar.py`, `errores.py` y `figuras.py` exigen `--congelado` para test. Ver la sección 5.4.
 
 ### Configuración de los modelos finales
@@ -696,5 +718,5 @@ Con la misma semilla (`SEED`, en `common/config.py`) todo da los mismos resultad
 | `final/predecir_final.py` | Aplica el algoritmo completo a imágenes nuevas, sin GT, con el modelo guardado. Los resultados quedan en `data/final/incognita/` (no se sube). |
 | `final/compresion/compresion.py` | Recomprime las imágenes de train con seis calidades JPEG, mide tamaño, PSNR, SSIM y ΔE, recalcula las características con las mismas máscaras y clasifica con validación cruzada por paciente (modelos entrenados con las imágenes originales). |
 | `final/compresion/resultados/` | Tamaño y pérdida de calidad de cada calidad (`calidad_imagen.csv`) y métricas de clasificación de cada método y calidad (`clasificacion.csv`) (sección 4.11). |
-| `final/main_final.py` | Integra el pipeline. Hoy cubre la partición, la segmentación, las características y la compresión; los modelos y la evaluación están pendientes de integrar. `EVALUACION_FINAL = False` bloquea test hasta el final. |
+| `final/main_final.py` | Corre el pipeline completo, de la partición a los resultados de test. `EVALUACION_FINAL` habilita test (ya evaluado una única vez) y `RECALCULAR_MODELOS` decide si se vuelven a elegir los hiperparámetros y umbrales o se usan los ya elegidos. |
 | `data/final/` | Salidas pesadas que no se suben al repositorio: `segmentacion/` (recortes y máscaras), `caracteristicas/` (tabla por célula), `modelos/` (modelos entrenados), `compresion/` (características de cada calidad JPEG) e `incognita/` (resultados de `predecir_final.py`). Se regeneran con la guía de ejecución. |
