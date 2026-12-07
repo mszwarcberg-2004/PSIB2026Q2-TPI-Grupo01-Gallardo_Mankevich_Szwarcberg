@@ -314,42 +314,53 @@ Resultado del ajuste:
 
 ### 4.8 Reducción de dimensionalidad con PCA
 
-Se incorporó PCA al pipeline de los dos modelos, con el orden escalado → PCA → modelo. Va dentro del pipeline y
-no antes porque así se reajusta en cada partición de la validación cruzada: si se ajustara sobre todo train, las
+El PCA se incorporó al pipeline de los dos modelos, con el orden escalado → PCA → modelo. Va dentro del pipeline
+y no antes porque así se reajusta en cada partición de la validación cruzada: si se ajustara sobre todo train, las
 células de validación influirían en los componentes y habría fuga de información. La cantidad de componentes se
-trató como un hiperparámetro más de la búsqueda aleatoria, junto con la opción de no reducir.
+trató como un hiperparámetro más de la búsqueda, con "no reducir" como una de las opciones, de modo que sea la
+validación cruzada la que decida si conviene reducir y hasta dónde, en lugar de fijarlo de antemano.
 
-| Conjunto | Modelo | PR-AUC sin PCA | PR-AUC con PCA en la búsqueda | Componentes elegidos |
+Las opciones ofrecidas van de 3 componentes hasta una menos que la cantidad de características. Como el espacio de
+búsqueda se multiplica por la cantidad de opciones de PCA, la cantidad de combinaciones sorteadas se aumentó en la
+misma proporción: si no, la búsqueda con PCA exploraría una fracción mucho menor del espacio que la búsqueda sin
+PCA y la comparación no sería justa.
+
+**Resultado.** Para cada una de las seis búsquedas, el mejor PR-AUC alcanzado sin reducir y el mejor alcanzado con
+alguna cantidad de componentes:
+
+| Conjunto | Modelo | Sin reducir | Mejor con PCA | Componentes de esa opción |
 |---|---|---|---|---|
-| tp+haar | Random Forest | 0,825 | 0,822 | sin reducir |
-| tp+haar | SVM | 0,768 | 0,747 | 6 de 15 (92,3 % de la varianza) |
-| tp | Random Forest | 0,809 | 0,807 | sin reducir |
-| tp | SVM | 0,764 | 0,701 | sin reducir |
+| `tp` | Random Forest | **0,811** | 0,798 | 8 de 11 |
+| `tp` | SVM | **0,764** | 0,762 | 10 de 11 |
+| `tp+haar` | Random Forest | **0,831** | 0,805 | 17 de 23 |
+| `tp+haar` | SVM | **0,790** | 0,789 | 22 de 23 |
+| `tp+db2` | Random Forest | **0,819** | 0,813 | 22 de 23 |
+| `tp+db2` | SVM | 0,806 | **0,810** | 22 de 23 |
 
-El PCA no mejoró ningún modelo. Random Forest eligió no reducir en los dos conjuntos. El SVM, que era el
-candidato más probable por ser sensible a la dimensión, eligió 6 componentes solo con tp+haar, y su PR-AUC
-(0,747) quedó por debajo del que alcanzó sin PCA (0,768). Con 15 características, la información útil no está
-concentrada en pocas direcciones que el modelo no pueda aprovechar por sí solo, igual que ocurrió con la wavelet.
+- **No reducir gana en cinco de las seis búsquedas.** En las cinco, la diferencia a favor va de 0,001 a 0,026.
+- **La única excepción conserva 22 de 23 componentes**, es decir descarta una sola dimensión, y gana por 0,004. Es
+  la configuración que quedó para el SVM final, pero en la práctica no reduce nada.
+- **Cuantos menos componentes, peor, de forma ordenada.** Con 3 componentes el PR-AUC cae a entre 0,646 y 0,687 en
+  las seis búsquedas. El deterioro es monótono y consistente, lo que descarta que los resultados sean casualidad del
+  sorteo.
 
-Con el umbral reelegido, el SVM con 6 componentes detecta 468 de 550 parasitadas con 398 falsos positivos (F1 0,661). SVM sin PCA detecta 469 de 550 parasitadas con 145 falsos positivos (F1 0,806). El Random Forest de esa corrida, que no redujo,
-detecta 468 de 550 con 88 falsos positivos (F1 0,846), contra 475 con 108 (F1 0,838) en la corrida sin PCA.
-Esa diferencia proviene de los hiperparámetros sorteados y no del PCA, por lo que no se interpreta como mejora.
+**Por qué no ayuda.** El PCA sirve cuando hay muchas características correlacionadas y la información útil está
+concentrada en unas pocas direcciones de máxima varianza. Acá hay entre 11 y 23 características, ya filtradas: las
+11 del TP se seleccionaron por AUC descartando las redundantes, y de los descriptores wavelet solo entran los de una
+wavelet madre. Además, las direcciones de máxima varianza no tienen por qué ser las que separan parasitadas de
+sanas: las parasitadas son el 3,7 % de las células, así que lo que las distingue aporta poca varianza al conjunto y
+puede quedar en los componentes que el PCA descarta. Es el mismo motivo por el que al reducir a 3 componentes el
+desempeño se derrumba.
 
-Limitación: la búsqueda es aleatoria y al incluir el PCA el espacio crece unas seis veces con las mismas
-iteraciones, de modo que la comparación entre corridas no es controlada. El ruido del procedimiento (hasta 0,06
-de PR-AUC en el SVM sin usar PCA) y el desvío entre particiones (0,10 a 0,16) superan cualquier efecto atribuible
-al PCA.
+**Decisión.** Los dos modelos finales quedan prácticamente sin reducción: Random Forest sin PCA y el SVM con 22 de
+23 componentes. El PCA queda documentado como una alternativa evaluada dentro de la misma búsqueda, no descartada
+de antemano.
 
-Decisión: se mantienen los modelos ajustados sin PCA, que tuvieron mayor PR-AUC en validación cruzada. El
-PCA queda documentado como una alternativa evaluada y descartada.
-
-**Implementación.** El pipeline de los modelos se arma en `final/modelos/pipeline.py` (escalado → PCA → modelo), que comparten `ajuste.py`, `umbral.py`, `evaluar.py` y `guardar.py` para que todos construyan exactamente el mismo. La función `opciones_pca` ofrece "no reducir" y cinco cantidades de componentes entre 3 y (cantidad de características − 1).
-
-**Cómo correrlo.** El interruptor `USAR_PCA` de `ajuste.py` decide si el PCA entra a la búsqueda:
-- `USAR_PCA = False` (modelos finales): la búsqueda no incluye PCA y los resultados quedan en `ajuste_train.csv` y `ajuste_train.json`. En `umbral.py`, `SUFIJO = ""`.
-- `USAR_PCA = True` (el estudio de esta sección): el PCA entra a la búsqueda y los resultados quedan con el sufijo `_pca` (`ajuste_pca_train.csv`, `ajuste_pca_train.json`, `umbral_pca_train.csv`, `curva_pr_pca_train.csv`), sin pisar los finales. En `umbral.py`, `SUFIJO = "_pca"`.
-
-En los dos casos se corre `python -m final.modelos.ajuste` y después `python -m final.modelos.umbral`.
+**Implementación.** El pipeline se arma en `final/modelos/pipeline.py` (escalado → PCA → modelo), que comparten
+`ajuste.py`, `umbral.py`, `evaluar.py` y `guardar.py`, para que todos construyan exactamente el mismo. La función
+`opciones_pca` arma la lista de opciones a partir de la cantidad de características. Se corre
+`python -m final.modelos.ajuste` y después `python -m final.modelos.umbral`; los resultados quedan en los archivos
+con sufijo `_pca` dentro de `final/modelos/resultados/`.
 
 ### 4.9 Evaluación: cómo se mide
 
@@ -404,7 +415,7 @@ Todo se guarda en `final/evaluacion/resultados/`:
 | `errores_comparacion_baseline_<split>.csv` | Qué corrige y qué agrega cada modelo respecto del baseline. |
 | `errores_celulas_<split>.csv` | Las células con algún error, con sus puntajes. |
 
-**Configuración que tiene que estar igual en todos los pasos.** `evaluar.py`, `guardar.py` y `figuras.py` leen los hiperparámetros y el umbral con el `SUFIJO` de `umbral.py`. Para los modelos finales (sin PCA) tiene que estar `SUFIJO = ""` en `umbral.py` y `USAR_PCA = False` en `ajuste.py` (ver 4.8). Si no, la evaluación apunta a otros archivos.
+**Configuración que tiene que estar igual en todos los pasos.** `evaluar.py`, `guardar.py` y `figuras.py` leen los hiperparámetros y el umbral con el `SUFIJO` de `umbral.py`. Para los modelos finales tiene que estar `SUFIJO = "_pca"` en `umbral.py`, el mismo que en `ajuste.py` (ver 4.8). Si no, la evaluación apunta a otros archivos.
 
 **Limitaciones del procedimiento.**
 - Los intervalos son anchos porque hay pocos pacientes (25 en train, 8 en test).
@@ -608,8 +619,8 @@ Todos los comandos se corren **desde la carpeta principal del repo**, con el ent
 | 3 | `python -m final.caracteristicas.caracteristicas` | Calcula las 11 características del TP, `n_manchas` y la wavelet de cada célula (4.6). | `data/final/caracteristicas/caracteristicas_train.csv` y `final/caracteristicas/resultados/auc_train.csv` |
 | 4 | `python -m final.modelos.datos` | Chequeo rápido (opcional): cuántas células hay y de qué conjuntos de características. | solo imprime |
 | 5 | `python -m final.modelos.comparar` | Tamizado de seis familias con parámetros por defecto (4.7). | `final/modelos/resultados/comparacion_train.csv` |
-| 6 | `python -m final.modelos.ajuste` | Ajusta los hiperparámetros de Random Forest y SVM (4.7). | `ajuste_train.csv` y `ajuste_train.json` |
-| 7 | `python -m final.modelos.umbral` | Elige el umbral de cada modelo (4.7). | `umbral_train.csv` y `curva_pr_train.csv` |
+| 6 | `python -m final.modelos.ajuste` | Ajusta los hiperparámetros de Random Forest y SVM (4.7). | `ajuste_pca_train.csv` y `ajuste_pca_train.json` |
+| 7 | `python -m final.modelos.umbral` | Elige el umbral de cada modelo (4.7). | `umbral_pca_train.csv` y `curva_pr_pca_train.csv` |
 | 8 | `python -m final.modelos.baseline` | Aplica la regla del TP a la tabla (4.7). | `baseline_train.csv` |
 | 9 | `python -m final.modelos.guardar` | Entrena los modelos finales con todo train y los guarda (4.10). | `data/final/modelos/` |
 | 10 | `python -m final.evaluacion.evaluar` | Los cinco niveles de métricas con intervalos de confianza (4.9). | `final/evaluacion/resultados/` |
@@ -622,13 +633,11 @@ Notas:
 - **Atajo:** `python -m final.main_final` lee la partición y corre los pasos 2 y 3 de la tabla (segmentación y características). Los modelos, la evaluación y las figuras todavía se corren archivo por archivo.
 - **Test está bloqueado:** `segmentar.py` y `caracteristicas.py` no aceptan test salvo desde `main_final.py` con `EVALUACION_FINAL = True`, y `evaluar.py`, `errores.py` y `figuras.py` exigen `--congelado` para test. Ver la sección 5.4.
 
-### Configuración de los modelos finales (sin PCA)
+### Configuración de los modelos finales
 
-Los modelos finales no usan PCA (sección 4.8). Para que todo apunte a los mismos archivos tiene que estar:
-- en `final/modelos/ajuste.py`: `USAR_PCA = False`;
-- en `final/modelos/umbral.py`: `SUFIJO = ""`.
+La reducción de dimensionalidad entra a la búsqueda de hiperparámetros como un parámetro más (sección 4.8), así que no hay dos corridas separadas: `ajuste.py` evalúa en la misma pasada las opciones con y sin PCA. Los resultados quedan en los archivos con sufijo `_pca`, que es el que tiene que estar en `ajuste.py` y en `umbral.py` para que todo apunte a los mismos archivos.
 
-`evaluar.py`, `guardar.py` y `figuras.py` leen el `SUFIJO` de `umbral.py`. Para repetir el estudio del PCA se pone `USAR_PCA = True` en `ajuste.py` (que guarda con el sufijo `_pca`, sin pisar los resultados finales) y `SUFIJO = "_pca"` en `umbral.py`.
+`evaluar.py`, `guardar.py` y `figuras.py` leen el `SUFIJO` de `umbral.py`. Los archivos sin sufijo que quedan en `final/modelos/resultados/` corresponden a corridas anteriores y no son los de los modelos finales.
 
 ### Si cambia algo, qué hay que volver a correr
 

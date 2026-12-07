@@ -34,18 +34,20 @@ import sklearn
 def guardar_modelos():
 
     tabla = cargar("train")
-    X, y, _ = preparar(tabla, modulo_umbral.CONJUNTO_FINAL)
     umbrales = cargar_umbrales()
 
-    print(f"Modelos finales: {len(X)} células de {tabla['patient_id'].nunique()} pacientes, "
-          f"conjunto {modulo_umbral.CONJUNTO_FINAL} ({X.shape[1]} características)\n")
+    print(f"Modelos finales: {len(tabla)} células de {tabla['patient_id'].nunique()} pacientes\n")
 
     CARPETA_MODELOS.mkdir(parents=True, exist_ok=True)
 
     for nombre in modulo_umbral.CLASES:
 
-        pipeline, metodo = pipeline_de(nombre)
-        print(f"Entrenando {nombre}...", flush=True)
+        # Cada modelo trae de pipeline_de su propio conjunto de características, así que la matriz se arma
+        # adentro del bucle y no una sola vez afuera.
+        pipeline, metodo, conjunto = pipeline_de(nombre)
+        X, y, _ = preparar(tabla, conjunto)
+
+        print(f"Entrenando {nombre} con el conjunto {conjunto} ({X.shape[1]} características)...", flush=True)
         pipeline.fit(X, y)
 
         umbral = float(umbrales[nombre])
@@ -56,7 +58,7 @@ def guardar_modelos():
             "umbral": umbral,
             "metodo": metodo,
             "columnas": list(X.columns),
-            "conjunto": modulo_umbral.CONJUNTO_FINAL,
+            "conjunto": conjunto,
             "modelo": nombre,
             "n_celulas": int(len(X)),
             "version_sklearn": sklearn.__version__,

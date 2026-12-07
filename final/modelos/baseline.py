@@ -19,7 +19,7 @@
 # cruzada, o sea sobre pacientes que no vieron. Si aun así la regla pierde, la diferencia es real.
 
 # Genera:
-#   final/modelos/resultados/baseline_train.csv -> las métricas de la regla, en el mismo formato que umbral_train.csv
+#   final/modelos/resultados/baseline_train.csv -> las métricas de la regla, en el mismo formato que umbral_pca_train.csv
 
 
 import json

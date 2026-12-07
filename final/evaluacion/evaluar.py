@@ -67,7 +67,7 @@ from final.evaluacion.bootstrap import intervalo_bootstrap
 from final.modelos import umbral as modulo_umbral
 from final.modelos.baseline import aplicar as aplicar_baseline
 from final.evaluacion.conteos_gt import conteos_gt
-from final.modelos.datos import CLASE_POSITIVA, SIN_PAREJA, cargar, preparar
+from final.modelos.datos import CLASE_POSITIVA, CONJUNTO_BASE, SIN_PAREJA, cargar, preparar
 from final.segmentacion.segmentar import CARPETA_RESULTADOS as CARPETA_SEGMENTACION
 from final.modelos.pipeline import armar_pipeline
 
@@ -96,13 +96,15 @@ def cargar_umbrales():
 
 
 # Función pipeline_de: arma el pipeline (sin entrenar) del modelo, con los hiperparámetros que eligió ajuste.py.
-# Devuelve también cómo se le pide el puntaje (predict_proba o decision_function).
+# Devuelve tres cosas: el pipeline, cómo se le pide el puntaje (predict_proba o decision_function) y con qué
+# conjunto de características hay que armarle la matriz. El conjunto viene acá porque los dos modelos no usan el
+# mismo: en el ajuste, Random Forest rindió mejor con una wavelet madre y el SVM con otra.
 def pipeline_de(nombre_modelo):
 
     clase, metodo = modulo_umbral.CLASES[nombre_modelo]
-    parametros, n_componentes = modulo_umbral.cargar_parametros(nombre_modelo)
+    conjunto, parametros, n_componentes = modulo_umbral.configuracion(nombre_modelo)
 
-    return armar_pipeline(clase(random_state=SEED, **parametros), n_componentes), metodo
+    return armar_pipeline(clase(random_state=SEED, **parametros), n_componentes), metodo, conjunto
 
 
 # Función puntaje: puntaje de parasitada de cada fila. Random Forest da la probabilidad; el SVM, la distancia al margen.
@@ -118,9 +120,10 @@ def puntaje(modelo_entrenado, X, metodo):
 # allá es coherente con estos puntajes. Se entrena solo con células etiquetadas, pero se puntúan también las
 # células sin pareja de los pacientes de validación: en una imagen nueva el modelo las ve, y los niveles de
 # evaluación que cuentan falsos positivos finales las necesitan.
-def puntajes_train(nombre_modelo, X, y, pacientes, etiquetada):
+def puntajes_train(nombre_modelo, tabla, y, pacientes, etiquetada):
 
-    pipeline, metodo = pipeline_de(nombre_modelo)
+    pipeline, metodo, conjunto = pipeline_de(nombre_modelo)
+    X, _, _ = preparar(tabla, conjunto)
     puntajes = np.full(len(X), np.nan)
 
     filas_etiquetadas = np.flatnonzero(etiquetada)
@@ -140,11 +143,14 @@ def puntajes_train(nombre_modelo, X, y, pacientes, etiquetada):
 
 
 # Función puntajes_test: entrena con todas las células etiquetadas de train y puntúa todas las de test.
-def puntajes_test(nombre_modelo, X_test):
+# Las dos matrices se arman con el conjunto de características de este modelo, para que las columnas coincidan.
+def puntajes_test(nombre_modelo, tabla_test):
 
-    X_train, y_train, _ = preparar(cargar("train"), modulo_umbral.CONJUNTO_FINAL)
+    pipeline, metodo, conjunto = pipeline_de(nombre_modelo)
 
-    pipeline, metodo = pipeline_de(nombre_modelo)
+    X_train, y_train, _ = preparar(cargar("train"), conjunto)
+    X_test, _, _ = preparar(tabla_test, conjunto)
+
     pipeline.fit(X_train, y_train)
 
     return puntaje(pipeline, X_test, metodo)
@@ -344,23 +350,29 @@ def evaluar_parasitemia(por_paciente):
 def evaluar(split="train"):
 
     tabla = cargar(split, solo_etiquetadas=False)
-    X, y, pacientes = preparar(tabla, modulo_umbral.CONJUNTO_FINAL)
     etiquetada = (tabla["clase_gt"] != SIN_PAREJA).to_numpy()
     umbrales = cargar_umbrales()
 
+    # y y pacientes salen de las columnas del GT, así que no dependen del conjunto de características: se piden
+    # una sola vez con el conjunto base. La matriz X sí depende, y la arma cada modelo con el conjunto que le toca.
+    _, y, pacientes = preparar(tabla, CONJUNTO_BASE)
+
     print(f"Evaluación sobre {split}: {len(tabla)} células segmentadas "
-          f"({etiquetada.sum()} con clase en el GT) de {tabla['patient_id'].nunique()} pacientes")
-    print(f"Conjunto de características: {modulo_umbral.CONJUNTO_FINAL}\n")
+          f"({etiquetada.sum()} con clase en el GT) de {tabla['patient_id'].nunique()} pacientes\n")
 
     # Puntaje y decisión de cada método para todas las células segmentadas.
     puntajes = {}
     decisiones = {}
     for nombre in modulo_umbral.CLASES:
-        print(f"Calculando puntajes de {nombre}...", flush=True)
+        conjunto, _, n_componentes = modulo_umbral.configuracion(nombre)
+        reduccion = "sin PCA" if n_componentes is None else f"PCA {n_componentes}"
+        print(f"Calculando puntajes de {nombre} (conjunto {conjunto}, {reduccion})...", flush=True)
+
         if split == "train":
-            puntajes[nombre] = puntajes_train(nombre, X, y, pacientes, etiquetada)
+            puntajes[nombre] = puntajes_train(nombre, tabla, y, pacientes, etiquetada)
         else:
-            puntajes[nombre] = puntajes_test(nombre, X)
+            puntajes[nombre] = puntajes_test(nombre, tabla)
+
         decisiones[nombre] = puntajes[nombre] >= umbrales[nombre]
 
     decisiones[BASELINE] = aplicar_baseline(tabla)
