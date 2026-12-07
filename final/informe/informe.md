@@ -476,14 +476,14 @@ Los intervalos son del 95 % por bootstrap a nivel de paciente (sección 4.9). Lo
 
 | Método | Precisión | Sensibilidad | F1 | ROC-AUC |
 |---|---|---|---|---|
-| Random Forest | 0,815 [0,545–0,902] | 0,864 [0,774–0,887] | 0,838 [0,642–0,891] | 0,985 [0,977–0,993] |
-| SVM | 0,764 [0,469–0,879] | 0,853 [0,796–0,878] | 0,806 [0,584–0,871] | 0,954 [0,934–0,973] |
+| Random Forest | 0,830 [0,572–0,913] | 0,851 [0,770–0,880] | 0,840 [0,661–0,891] | 0,981 [0,972–0,993] |
+| SVM | 0,722 [0,366–0,897] | 0,851 [0,796–0,878] | 0,781 [0,504–0,877] | 0,964 [0,950–0,983] |
 | Regla del TP (baseline) | 0,747 [0,397–0,879] | 0,762 [0,622–0,800] | 0,754 [0,493–0,831] | no aplica |
 
 | Método | VP | FP | FN | VN |
 |---|---|---|---|---|
-| Random Forest | 475 | 108 | 75 | 14.155 |
-| SVM | 469 | 145 | 81 | 14.118 |
+| Random Forest | 468 | 96 | 82 | 14.167 |
+| SVM | 468 | 180 | 82 | 14.083 |
 | Regla del TP | 419 | 142 | 131 | 14.121 |
 
 ![Precisión contra sensibilidad en train](figuras/curva_pr_train.png)
@@ -494,33 +494,33 @@ Los intervalos son del 95 % por bootstrap a nivel de paciente (sección 4.9). Lo
 
 | Método | Precisión | Sensibilidad | F1 | VP | FP | FN |
 |---|---|---|---|---|---|---|
-| Random Forest | 0,792 [0,528–0,877] | 0,797 [0,694–0,834] | 0,794 [0,602–0,848] | 475 | 125 | 121 |
-| SVM | 0,742 [0,449–0,856] | 0,787 [0,715–0,821] | 0,764 [0,552–0,831] | 469 | 163 | 127 |
+| Random Forest | 0,810 [0,551–0,894] | 0,785 [0,698–0,814] | 0,797 [0,623–0,846] | 468 | 110 | 128 |
+| SVM | 0,700 [0,352–0,871] | 0,785 [0,715–0,818] | 0,740 [0,481–0,834] | 468 | 201 | 128 |
 | Regla del TP (baseline) | 0,727 [0,389–0,859] | 0,703 [0,566–0,743] | 0,715 [0,463–0,789] | 419 | 157 | 177 |
 
-De las 596 parasitadas, 46 no llegan a segmentarse con pareja, así que la sensibilidad de la detección final no puede superar 0,923 (550 de 596) con ningún clasificador. Los 121 falsos negativos del Random Forest son 46 de segmentación y 75 de clasificación (sección 5.2).
+De las 596 parasitadas, 46 no llegan a segmentarse con pareja, así que la sensibilidad de la detección final no puede superar 0,923 (550 de 596) con ningún clasificador. Los 128 falsos negativos del Random Forest son 46 de segmentación y 82 de clasificación (sección 5.2).
 
 **Diferencia con el baseline** (bootstrap pareado: en cada remuestreo, los mismos pacientes para ambos métodos). Si el intervalo no contiene el 0, la diferencia se distingue con esta muestra de pacientes:
 
 | Nivel | Modelo | Δ precisión | Δ sensibilidad | Δ F1 |
 |---|---|---|---|---|
-| Clasificación | Random Forest | +0,068 [0,007; 0,159] | +0,102 [0,075; 0,176] | +0,084 [0,051; 0,164] |
-| Clasificación | SVM | +0,017 [−0,018; 0,077] | +0,091 [0,058; 0,190] | +0,052 [0,027; 0,115] |
-| Detección final | Random Forest | +0,064 [0,004; 0,152] | +0,094 [0,069; 0,157] | +0,079 [0,049; 0,155] |
-| Detección final | SVM | +0,015 [−0,021; 0,072] | +0,084 [0,054; 0,170] | +0,049 [0,026; 0,110] |
+| Clasificación | Random Forest | +0,083 [0,023; 0,182] | +0,089 [0,066; 0,160] | +0,086 [0,050; 0,173] |
+| Clasificación | SVM | −0,025 [−0,140; 0,120] | +0,089 [0,062; 0,187] | +0,027 [−0,058; 0,132] |
+| Detección final | Random Forest | +0,082 [0,026; 0,173] | +0,082 [0,062; 0,148] | +0,082 [0,050; 0,164] |
+| Detección final | SVM | −0,028 [−0,138; 0,107] | +0,082 [0,057; 0,169] | +0,025 [−0,053; 0,119] |
 
 **5. Parasitemia por paciente** (error en puntos porcentuales; 18 pacientes infectados y 7 sanos, por separado como en el TP):
 
 | Método | Infectados: error absoluto medio | Infectados: sesgo | Sanos: parasitemia falsa media |
 |---|---|---|---|
-| Random Forest | 0,765 [0,462–1,168] | +0,044 [−0,444–0,560] | 0,532 [0,257–0,767] |
-| SVM | 1,001 [0,517–1,641] | +0,131 [−0,654–0,910] | 0,922 [0,542–1,298] |
+| Random Forest | 0,913 [0,524–1,411] | −0,140 [−0,792–0,506] | 0,403 [0,185–0,600] |
+| SVM | 1,694 [0,609–3,583] | +0,709 [−0,690–2,819] | 0,478 [0,330–0,653] |
 | Regla del TP (baseline) | 1,565 [0,952–2,334] | −0,615 [−1,682–0,372] | 1,076 [0,545–1,561] |
 
 **Lectura.**
-1. **El Random Forest mejora al baseline en las dos direcciones**, y la diferencia se distingue en las tres métricas, aunque el límite inferior del Δ precisión queda casi en cero (0,007). El SVM mejora la sensibilidad y el F1, pero no se distingue del baseline en precisión.
+1. **El Random Forest mejora al baseline en las dos direcciones**, y la diferencia se distingue en las tres métricas: el intervalo del Δ F1 es [0,050; 0,173], entero por encima de cero. El SVM solo mejora la sensibilidad: en precisión queda por debajo del baseline, y su Δ F1 de +0,027 tiene un intervalo que contiene el cero, así que con esta muestra de pacientes no se puede afirmar que supere a la regla del TP.
 2. **Parte de la ventaja en sensibilidad es por construcción:** el umbral de los modelos se eligió exigiendo sensibilidad ≥ 0,85, y la regla del TP tiene umbrales fijos. La evidencia más informativa es que el Random Forest logra más sensibilidad *sin* perder precisión.
-3. **Los intervalos de precisión son muy anchos** (por ejemplo [0,545; 0,902] en el Random Forest). Como se ve en 5.2, no es porque los falsos positivos se concentren en pocos pacientes, sino porque las parasitadas sí lo están: dos pacientes aportan el 68 % de los VP.
+3. **Los intervalos de precisión son muy anchos** (por ejemplo [0,572; 0,913] en el Random Forest). Como se ve en 5.2, no es porque los falsos positivos se concentren en pocos pacientes, sino porque las parasitadas sí lo están: dos pacientes aportan el 67 % de los VP.
 4. **La regla del TP rinde mucho peor con 25 pacientes que con los 6 del TP:** su F1 de detección final es 0,715, contra 0,841 en los 6 pacientes de train del TP. Sus umbrales fijos no se adaptan a otras tinciones.
 5. **Parasitemia:** el baseline tiende a subestimar en los infectados (sesgo −0,615 pp), como ya pasaba en el TP, y el Random Forest no muestra sesgo apreciable. Pero los intervalos de los tres métodos se superponen y la comparación pareada no se calculó para este nivel, así que **con 25 pacientes la mejora en parasitemia no está establecida**. Tampoco es comparable con el error del TP (1,33 pp en train), que se promedió por imagen y no por paciente.
 6. Con 3,7 % de parasitadas, la ROC-AUC resulta muy favorable porque la dominan las más de 14.000 células sanas. Precisión, sensibilidad y F1 describen mejor el desempeño.
@@ -533,27 +533,27 @@ Cada parasitada del GT y cada célula marcada se clasifica según la etapa donde
 
 | Método | FN de segmentación | FN de clasificación | FP: sanas marcadas | FP: objetos sin pareja |
 |---|---|---|---|---|
-| Random Forest | 46 | 75 | 108 | 17 |
-| SVM | 46 | 81 | 145 | 18 |
+| Random Forest | 46 | 82 | 96 | 14 |
+| SVM | 46 | 82 | 180 | 21 |
 | Regla del TP (baseline) | 46 | 131 | 142 | 15 |
 
-**1. La segmentación fija un techo.** De las 596 parasitadas del GT, 46 (7,7 %) nunca se detectan, y ese número es el mismo para los tres métodos porque depende solo de la segmentación. Son el 38 % de los falsos negativos del Random Forest (46 de 121) y el 26 % de los de la regla. Están concentradas: 44 de las 46 pertenecen a cuatro pacientes (209: 19, 231: 13, 247: 6, 208: 6). En el paciente 231 se pierden 13 de 35 (37 %), coherente con que sea el más difícil de segmentar (sección 4.5).
+**1. La segmentación fija un techo.** De las 596 parasitadas del GT, 46 (7,7 %) nunca se detectan, y ese número es el mismo para los tres métodos porque depende solo de la segmentación. Son el 36 % de los falsos negativos del Random Forest (46 de 128) y el 26 % de los de la regla. Están concentradas: 44 de las 46 pertenecen a cuatro pacientes (209: 19, 231: 13, 247: 6, 208: 6). En el paciente 231 se pierden 13 de 35 (37 %), coherente con que sea el más difícil de segmentar (sección 4.5).
 
-**2. Reparto por paciente.** Los falsos positivos están repartidos: 22 de 25 pacientes tienen al menos uno, y los tres con más (142, 247 y 208) concentran el 33 %. Lo que sí está concentrado son las parasitadas: los pacientes 209 y 247 aportan 321 de los 475 VP del Random Forest (68 %). Esto explica los intervalos anchos de la precisión: en cerca del 12 % de los remuestreos ((23/25)^25) no sale ninguno de los dos pacientes, y la precisión cae a un orden de 0,6 (aproximadamente 154 VP contra unos 100 FP). La precisión depende de cuántos pacientes con muchas parasitadas haya en la muestra más que de la tasa de falsos positivos, que es de alrededor del 0,8 % de las células segmentadas. En test, con 8 pacientes y 62 parasitadas, esta dependencia será mayor.
+**2. Reparto por paciente.** Los falsos positivos están repartidos: 22 de 25 pacientes tienen al menos uno, y los tres con más (142, 247 y 158) concentran el 38 %. Lo que sí está concentrado son las parasitadas: los pacientes 209 y 247 aportan 315 de los 468 VP del Random Forest (67 %). Esto explica los intervalos anchos de la precisión: en cerca del 12 % de los remuestreos ((23/25)^25) no sale ninguno de los dos pacientes, y la precisión cae a un orden de 0,6 (aproximadamente 153 VP contra unos 90 FP). La precisión depende de cuántos pacientes con muchas parasitadas haya en la muestra más que de la tasa de falsos positivos, que es de alrededor del 0,7 % de las células segmentadas. En test, con 8 pacientes y 62 parasitadas, esta dependencia será mayor.
 
-**3. Pacientes sanos.** Los 7 pacientes sanos de train (5.229 eritrocitos) concentran 29 de los 125 FP del Random Forest (0,55 % de sus eritrocitos), 50 de los 163 del SVM y 60 de los 157 de la regla (1,15 %). El Random Forest reduce a la mitad el problema que el TP encontró con el paciente sano de test, pero no lo elimina.
+**3. Pacientes sanos.** Los 7 pacientes sanos de train (5.229 eritrocitos) concentran 22 de los 110 FP del Random Forest (0,42 % de sus eritrocitos), 26 de los 201 del SVM (0,50 %) y 60 de los 157 de la regla (1,15 %). El Random Forest baja la tasa de falsos positivos en pacientes sanos a poco más de un tercio de la de la regla, así que atenúa el problema que el TP encontró con el paciente sano de test, pero no lo elimina.
 
 **4. Qué corrige cada modelo respecto de la regla del TP** (en células):
 
 | Tipo de error | Regla | RF corrige | RF mantiene | RF agrega | SVM corrige | SVM mantiene | SVM agrega |
 |---|---|---|---|---|---|---|---|
-| FP: sanas marcadas | 142 | 78 | 64 | 44 | 50 | 92 | 53 |
-| FP: objetos sin pareja | 15 | 2 | 13 | 4 | 3 | 12 | 6 |
-| FN de clasificación | 131 | 67 | 64 | 11 | 64 | 67 | 14 |
+| FP: sanas marcadas | 142 | 75 | 67 | 29 | 71 | 71 | 109 |
+| FP: objetos sin pareja | 15 | 2 | 13 | 1 | 1 | 14 | 7 |
+| FN de clasificación | 131 | 61 | 70 | 12 | 60 | 71 | 11 |
 
-El Random Forest corrige algo más de la mitad de los errores de la regla en falsos positivos de células sanas (55 %) y en falsos negativos (51 %), pero no la reemplaza sin costo: agrega 44 falsos positivos y 11 falsos negativos nuevos. El SVM corrige falsos negativos, pero en falsos positivos intercambia casi uno por uno.
+El Random Forest corrige algo más de la mitad de los falsos positivos de células sanas de la regla (75 de 142) y casi la mitad de sus falsos negativos de clasificación (61 de 131), a un costo bajo: agrega 29 falsos positivos y 12 falsos negativos nuevos. El SVM corrige una cantidad parecida de errores (71 falsos positivos y 60 falsos negativos), pero agrega 109 falsos positivos nuevos, bastante más de los que corrige. Por eso su precisión termina por debajo de la de la regla.
 
-**5. Objetos sin pareja.** Son el 14 % de los falsos positivos del Random Forest (17 de 125). Ninguno de los tres métodos los resuelve: el modelo corrige 2 de los 15 de la regla. Es esperable, porque esas células se excluyen del entrenamiento por no tener clase y el modelo nunca las vio. Incluirlas como negativas es una mejora posible que no se evaluó.
+**5. Objetos sin pareja.** Son el 13 % de los falsos positivos del Random Forest (14 de 110). Ninguno de los tres métodos los resuelve: el modelo corrige 2 de los 15 de la regla. Es esperable, porque esas células se excluyen del entrenamiento por no tener clase y el modelo nunca las vio. Incluirlas como negativas es una mejora posible que no se evaluó.
 
 **6. Causas visuales.** [Completar con las figuras de esta sección: causas probables de los falsos positivos (plaquetas, restos, artefactos de tinción) y de los falsos negativos (parásitos pequeños o poco teñidos, células pegadas), y por qué se pierden en la segmentación las parasitadas de los pacientes 209, 231, 247 y 208.]
 
