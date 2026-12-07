@@ -74,7 +74,7 @@ _Pendiente: objetivos de mínima y de máxima, comparación con otros autores._
 En train hay 550 células parasitadas contra 14.263 no infectadas (3,7 % de parasitadas). Con esta proporción, un clasificador que marcara todas las células como sanas acertaría el 96 % de las veces sin detectar un solo parásito, así que la exactitud (accuracy) no sirve como métrica. El desbalance se trata en tres lugares, y en los tres decide train (la validación cruzada) y no un criterio nuestro:
 
 1. **Métrica de selección:** PR-AUC (precisión contra sensibilidad). Cae cuando aparecen falsos positivos aunque haya miles de células sanas, mientras que la ROC-AUC da siempre alto con esta prevalencia (detalle en 4.7).
-2. **Peso de las clases:** `class_weight` es un hiperparámetro más de la búsqueda (4.7). La validación cruzada decide si conviene pesar más la clase parasitada: Random Forest eligió `balanced` y el SVM eligió no pesar.
+2. **Peso de las clases:** `class_weight` es un hiperparámetro más de la búsqueda (4.7). La validación cruzada decide si conviene pesar más la clase parasitada: en los dos modelos eligió no pesar (con PR-AUC les convino dejar las clases como están).
 3. **Umbral de decisión:** se elige exigiendo una sensibilidad mínima de 0,85 (4.7), para que el desbalance no lleve al modelo a marcar casi nada como parasitada.
 
 No se generan células sintéticas ni se descartan células sanas: cada célula real entra una vez.
@@ -152,7 +152,7 @@ A cada célula segmentada se le calculan dos grupos de características:
 - **La ventaja medida en el TP era sobre otra tarea.** El 0,884 contra 0,849 se midió como exactitud balanceada para distinguir eritrocitos de glóbulos blancos, no parasitados de sanos. No es evidencia directa sobre la tarea de este trabajo.
 - **Cambiar la normalización rompería el baseline.** Los rangos cromáticos del TP (umbrales de oscuro y violeta, y bordes de los histogramas) se calibraron sobre imágenes normalizadas por el fondo. Con otra normalización habría que recalibrarlos, y eso cambiaría `n_manchas`, que es una de las dos condiciones de la regla del TP. El baseline dejaría de ser la regla original sin modificar, que es justamente lo que lo hace válido como punto de comparación.
 - **Textura (GLCM):** `contrast_d3`, `entropy_d2` y `correlation_d1`. Se calculan sobre el canal verde del recorte original.
-- **Por qué no se vuelven a seleccionar:** ya se eligieron en el TP por AUC y sacando las redundantes, solo con sus 6 pacientes de train, que en el final también son de train. Ningún paciente de test intervino. Así el modelo A usa exactamente lo mismo que el TP y la comparación con el baseline es justa.
+- **Por qué no se vuelven a seleccionar:** ya se eligieron en el TP por AUC y sacando las redundantes, solo con sus 6 pacientes de train, que en el final también son de train. Ningún paciente de test intervino. Así los modelos usan exactamente las mismas características que el TP y la comparación con el baseline es justa.
 - Se calculan importando las funciones del TP sin cambios, y los nombres se leen del archivo del método final del TP. **Comprobación:** en las 1.657 células que el final comparte con el TP, los 11 valores son idénticos a los que guardó el TP.
 - Además se guarda `n_manchas`, que no está entre las 11 (el TP la descartó por redundante con `contraste_G_mancha`) pero la necesita el baseline.
 
@@ -161,7 +161,7 @@ A cada célula segmentada se le calculan dos grupos de características:
 - **DWT y no CWT:** la clase presenta la CWT para analizar señales en el tiempo y la DWT para filtrar, comprimir y extraer características. Además, la DWT da pocos números por célula.
 - **Cómo se calcula:**
   - DWT 2D del canal verde del recorte (el mismo canal que la GLCM), con 4 niveles.
-  - **4 niveles** cubren detalles de ~2 a ~32 px. La mancha más chica que detecta el TP es de 50 px (~8 px de diámetro); por encima de 32 px ya es la célula entera (~120 px), no el parásito.
+  - **4 niveles** cubren detalles de ~2 a ~32 px. La mancha más chica que detecta el TP es de 50 px (~8 px de diámetro); por encima de 32 px ya es la célula entera (~127 px), no el parásito.
   - **Tres descriptores por nivel**, calculados sobre los coeficientes de detalle:
     - **Energía:** promedio de los coeficientes al cuadrado. Cuánto detalle hay a esa escala.
     - **Entropía:** entropía de Shannon de la distribución de energía entre los coeficientes, normalizada por el logaritmo de su cantidad. Dice si el detalle está concentrado en unos pocos puntos (entropía baja, como una mancha de parásito) o repartido por toda la célula (entropía alta, como el ruido).
@@ -295,6 +295,17 @@ Resultado del ajuste:
 
 - **Criterio:** el umbral que maximiza F1 entre los que alcanzan al menos 0,85 de sensibilidad. La restricción es clínica: una parasitada que se pierde es un paciente infectado que no se detecta, mientras que un falso positivo se descarta en una revisión posterior.
 - **Sobre qué datos:** sobre las predicciones de validación cruzada, no sobre el modelo entrenado con todo train. Cada célula recibe el puntaje de un modelo que no vio a su paciente. Si el umbral se eligiera sobre predicciones de células que el modelo ya entrenó, quedaría ajustado de más y en test rendiría peor de lo esperado.
+- **Por qué 0,85.** Es una decisión de diseño: priorizar no perder parasitadas. No sale de una norma que fije ese número para clasificar células. Como marco de referencia se toma la certificación de microscopistas de malaria de la OMS (*Malaria Microscopy Quality Assurance Manual*, 2016): el nivel 1 (experto) exige detectar parásitos en al menos el 90 % de las láminas y el nivel 2, entre el 80 y el 89 %. El 0,85 pide una sensibilidad del orden de la de un microscopista competente. La OMS mide por lámina y acá se mide por célula, así que la comparación es orientativa.
+- **El valor exacto casi no cambia el modelo final.** Con la curva de precisión contra sensibilidad de train (los mismos puntajes de validación cruzada), el mejor F1 con distintas exigencias:
+
+| Sensibilidad mínima | F1 Random Forest | F1 SVM |
+|---|---|---|
+| sin restricción | 0,845 (en sensibilidad 0,845) | 0,825 (en sensibilidad 0,784) |
+| ≥ 0,80 | 0,845 | 0,813 |
+| **≥ 0,85 (elegida)** | **0,840** | **0,781** |
+| ≥ 0,90 | 0,811 | 0,664 |
+
+  En el Random Forest la restricción casi no actúa: su mejor F1 sin restricción ya está en sensibilidad 0,845, así que exigir 0,85 solo corre un poco el umbral (F1 de 0,845 a 0,840). En el SVM sí actúa: para llegar a 0,85 pierde precisión, y es parte de por qué queda detrás del Random Forest.
 
 **Comparación contra el baseline.** Las tres filas están calculadas sobre las mismas 14.813 células de train y salen de `umbral_pca_train.csv`. La regla del TP se aplica con `baseline.py`, que lee sus dos condiciones (`n_manchas >= 1` y `contrast_d3 >= 0,709`) del archivo donde el TP las dejó guardadas, en lugar de reescribirlas, para que las dos versiones no se desincronicen:
 
@@ -364,7 +375,7 @@ con sufijo `_pca` dentro de `final/modelos/resultados/`.
 
 ### 4.9 Evaluación: cómo se mide
 
-Todo se calcula con tres métodos sobre las mismas células segmentadas: el **Random Forest** ajustado, el **SVM** ajustado (los dos sobre `tp+haar` y con el umbral de la sección 4.7) y la **regla del TP** (baseline). El código está en `final/evaluacion/`.
+Todo se calcula con tres métodos sobre las mismas células segmentadas: el **Random Forest** ajustado, el **SVM** ajustado (el Random Forest sobre `tp+haar` y el SVM sobre `tp+db2`, cada uno con su umbral de la sección 4.7) y la **regla del TP** (baseline). El código está en `final/evaluacion/`.
 
 **De dónde salen los puntajes de cada modelo.**
 - **Train:** por validación cruzada agrupada por paciente, con las mismas particiones que usó `umbral.py` para elegir el umbral. Cada célula recibe el puntaje de un modelo que no entrenó con su paciente. Evaluar sobre las células con las que se entrenó daría resultados optimistas.
@@ -698,12 +709,12 @@ Con la misma semilla (`SEED`, en `common/config.py`) todo da los mismos resultad
 | `final/preparacion_datos/pacientes_final.csv` | Una fila por paciente: parasitadas, no infectadas, parasitemia, grupo y conjunto. |
 | `final/segmentacion/segmentar.py` | Segmenta con las funciones del TP (sin cambios), evalúa contra el GT y le asigna a cada célula su clase del GT. Solo train; test queda bloqueado hasta `main_final.py`. |
 | `final/segmentacion/resultados/` | Métricas de segmentación por imagen y por paciente. Los recortes y máscaras van a `data/final/segmentacion/` (no se suben). |
-| `final/caracteristicas/wavelet.py` | Energía wavelet de cada célula (DWT 2D, 4 niveles, Haar, db2 y coif1). |
+| `final/caracteristicas/wavelet.py` | Descriptores wavelet de cada célula: energía, entropía y desvío por nivel (DWT 2D, 4 niveles, Haar, db2 y coif1). |
 | `final/caracteristicas/caracteristicas.py` | Calcula las 11 características del TP (con sus funciones, sin cambios), `n_manchas` y la wavelet de cada célula, y las guarda en una tabla por célula (`data/final/caracteristicas/`, no se sube). Solo train; test queda bloqueado hasta `main_final.py`. |
 | `final/caracteristicas/resultados/auc_train.csv` | AUC de cada característica en train (chequeo antes de entrenar). |
 | `final/modelos/datos.py` | Carga la tabla de características, saca las células sin pareja en el GT y arma lo que reciben los modelos (X, clases y pacientes). Define también los siete conjuntos de características que se comparan. |
 | `final/modelos/comparar.py` | Tamizado: seis familias con parámetros por defecto sobre los siete conjuntos, con validación cruzada por paciente. De acá salen las dos familias con las que se sigue y la respuesta sobre la wavelet. |
-| `final/modelos/ajuste.py` | Ajusta los hiperparámetros de Random Forest y SVM sobre `tp` y `tp+haar`, por búsqueda aleatoria con la misma validación cruzada. El desbalance entra como un parámetro más (`class_weight`). |
+| `final/modelos/ajuste.py` | Ajusta los hiperparámetros de Random Forest y SVM sobre `tp`, `tp+haar` y `tp+db2`, por búsqueda aleatoria con la misma validación cruzada. El desbalance entra como un parámetro más (`class_weight`). |
 | `final/modelos/umbral.py` | Elige el umbral de decisión de cada modelo sobre las predicciones de validación cruzada, con el criterio de máximo F1 entre los que alcanzan 0,85 de sensibilidad. |
 | `final/modelos/baseline.py` | Aplica la regla del TP (`n_manchas >= 1` y `contrast_d3 >= 0,709`) a la tabla de características, con las mismas métricas que los modelos. Lee las dos condiciones del archivo del TP en lugar de reescribirlas. |
 | `final/modelos/resultados/` | `comparacion_train.csv` (las 42 combinaciones del tamizado), `ajuste_train.csv` / `.json` (los parámetros elegidos), `umbral_train.csv` (los umbrales y sus métricas), `curva_pr_train.csv` (precisión y sensibilidad a lo largo de los umbrales, para la figura) y `baseline_train.csv` (la regla del TP). Los archivos con sufijo `_pca` son los del estudio del PCA (sección 4.8). |
