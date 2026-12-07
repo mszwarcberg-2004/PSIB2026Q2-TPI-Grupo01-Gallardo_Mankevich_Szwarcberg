@@ -7,7 +7,7 @@
 #   2. Características: las 11 del TP, n_manchas y la energía wavelet.         (caracteristicas/caracteristicas.py)
 #   3. Modelos: baseline (regla del TP), Modelo A, Modelo B y Modelo B + PCA.  (PENDIENTE: modelos/)
 #   4. Evaluación en test, una única vez, con los modelos ya elegidos.         (PENDIENTE: evaluacion/)
-#   5. Estudio de compresión.                                                  (PENDIENTE: compresion/)
+#   5. Estudio de compresión, solo con train.                                  (compresion/compresion.py)
 
 # Test es intocable hasta el final: todo se elige con train.
 # Mientras EVALUACION_FINAL esté en False, el main corre solo train. Recién cuando todo esté fijo se pone en True,
@@ -16,6 +16,7 @@
 from final.preparacion_datos.particion import cargar_particion
 from final.segmentacion.segmentar import segmentar_conjunto
 from final.caracteristicas.caracteristicas import calcular_conjunto
+from final.compresion.compresion import estudio_compresion
 
 
 EVALUACION_FINAL = False  # va en False hasta que terminemos todo. Recién ahí se pone en True
@@ -43,6 +44,13 @@ def paso_caracteristicas(split):
     calcular_conjunto(split, permitir_test=(split == "test"))
 
 
+# Función paso_compresion: efecto de la compresión JPEG sobre la clasificación. Solo usa train.
+# Se recalculan las características de todas las calidades, porque el main acaba de volver a segmentar train.
+def paso_compresion():
+    print("\n=== Paso 5: compresión (train) ===")
+    estudio_compresion(recalcular=True)
+
+
 def main():
 
     paso_particion()
@@ -58,6 +66,9 @@ def main():
     #   - Modelo B + PCA: componentes por varianza explicada acumulada, dentro de la validación cruzada.
     #   Se entrena el modelo final con todo train y se guarda, para aplicarlo después a test sin cambiar nada.
 
+    # Paso 5: compresión. Va antes de test porque usa solo train (y los modelos ya ajustados en el paso 3).
+    paso_compresion()
+
     if not EVALUACION_FINAL:
         print("\nEVALUACION_FINAL = False: test no se corre.")
         return
@@ -67,8 +78,6 @@ def main():
     paso_caracteristicas("test")
 
     # Paso 4 (PENDIENTE): evaluación en test de los modelos guardados en el paso 3 (F1, sensibilidad y parasitemia por paciente).
-
-    # Paso 5 (PENDIENTE): estudio de compresión.
 
 
 if __name__ == "__main__":

@@ -456,8 +456,18 @@ Los resultados quedan en `data/final/incognita/`, una carpeta por imagen con `ce
 
 ### 4.11 Efecto de la compresión
 
-_Pendiente._ El plan del anteproyecto es recomprimir las imágenes de train con calidades JPEG de 95, 85, 75, 50, 25 y 10; comparar tamaño de archivo y pérdida de calidad (PSNR y SSIM sobre el canal verde, y ΔE CIE76 dentro de las máscaras del GT); recalcular las características con las mismas máscaras para todas las calidades, así los cambios en la segmentación no influyen; y aplicar los modelos ya ajustados, sin modificar sus parámetros, para ver cómo cambian la precisión, la sensibilidad y el F1.
+JPEG descarta las frecuencias altas (los detalles finos) de cada bloque de 8 × 8, y el parásito es justamente un detalle chico dentro de la célula. Para ver hasta qué calidad se puede comprimir, las 75 imágenes de train se recomprimieron con calidad 95, 85, 75, 50, 25 y 10, y se recalcularon las características de cada célula con las mismas máscaras (sin volver a segmentar), igual que en la parte C6 del TP. Los modelos se entrenaron con las imágenes originales y se aplicaron sin cambios a las comprimidas, con la misma validación cruzada por paciente de la sección 5.1 (`final/compresion/compresion.py`). La pérdida se midió con PSNR y SSIM en el canal verde y con ΔE CIE76 dentro de los eritrocitos (≈ 2,3 es la menor diferencia de color perceptible).
 
+| Calidad | % del tamaño original | PSNR (dB) | SSIM | ΔE | F1 Random Forest | F1 SVM | F1 regla del TP |
+|---|---|---|---|---|---|---|---|
+| original | 100 % | — | — | — | 0,840 | 0,780 | 0,754 |
+| 85 | 34 % | 47,1 | 0,983 | 0,70 | 0,852 | 0,740 | 0,749 |
+| 75 | 22 % | 45,5 | 0,978 | 0,97 | 0,856 | 0,659 | 0,739 |
+| 50 | 15 % | 43,5 | 0,972 | 1,45 | 0,850 | 0,360 | 0,727 |
+| 25 | 13 % | 40,7 | 0,962 | 2,37 | 0,850 | 0,122 | 0,706 |
+| 10 | 12 % | 35,4 | 0,935 | 4,93 | 0,829 | 0,070 | 0,724 |
+
+El Random Forest es robusto: con calidad 75 el archivo pesa la quinta parte y el F1 no baja; recién con calidad 10 la sensibilidad cae por debajo de 0,85. El SVM, en cambio, colapsa desde calidad 75 y termina marcando casi todas las células como parasitadas: depende de la wavelet de nivel 1 (detalles de ~2 píxeles), que es justo lo que JPEG elimina, y con kernel RBF las células que quedan lejos de las de entrenamiento reciben un puntaje por encima del umbral. Es un argumento más a favor del Random Forest como modelo final.
 
 ## 5. Resultados
 
@@ -627,10 +637,11 @@ Todos los comandos se corren **desde la carpeta principal del repo**, con el ent
 | 11 | `python -m final.evaluacion.errores` | Análisis de errores (5.2). | `final/evaluacion/resultados/` |
 | 12 | `python -m final.figuras curva-pr` (y las demás figuras de la sección 5.3) | Figuras del informe. | `final/informe/figuras/` |
 | 13 | `python -m final.predecir_final ruta/a/imagen.jpg` | Aplica el algoritmo a una imagen nueva, sin GT (4.10). | `data/final/incognita/` |
+| 14 | `python -m final.compresion.compresion` | Efecto de la compresión JPEG sobre la clasificación (4.11). Necesita los pasos 2, 6 y 7. | `data/final/compresion/` y `final/compresion/resultados/` |
 
 Notas:
 - **La partición no se vuelve a correr.** Se sorteó una sola vez y el resultado está en `final/preparacion_datos/subset_final.csv` (sección 4.2), que sí se sube al repositorio. El resto del código lo lee con `cargar_particion(split)`.
-- **Atajo:** `python -m final.main_final` lee la partición y corre los pasos 2 y 3 de la tabla (segmentación y características). Los modelos, la evaluación y las figuras todavía se corren archivo por archivo.
+- **Atajo:** `python -m final.main_final` lee la partición y corre los pasos 2, 3 y 14 de la tabla (segmentación, características y compresión). Los modelos, la evaluación y las figuras todavía se corren archivo por archivo.
 - **Test está bloqueado:** `segmentar.py` y `caracteristicas.py` no aceptan test salvo desde `main_final.py` con `EVALUACION_FINAL = True`, y `evaluar.py`, `errores.py` y `figuras.py` exigen `--congelado` para test. Ver la sección 5.4.
 
 ### Configuración de los modelos finales
@@ -683,5 +694,7 @@ Con la misma semilla (`SEED`, en `common/config.py`) todo da los mismos resultad
 | `final/evaluacion/resultados/` | Métricas, conteos, parasitemia por paciente, predicciones por célula y análisis de errores (detalle en la sección 4.9). |
 | `final/figuras.py` | Genera las figuras del informe (curva de precisión contra sensibilidad, recortes de aciertos y errores, resultados sobre las imágenes y parasitadas no detectadas). Se guardan en `final/informe/figuras/`. |
 | `final/predecir_final.py` | Aplica el algoritmo completo a imágenes nuevas, sin GT, con el modelo guardado. Los resultados quedan en `data/final/incognita/` (no se sube). |
-| `final/main_final.py` | Integra el pipeline. Hoy cubre la partición, la segmentación y las características; los modelos, la evaluación y la compresión están pendientes de integrar. `EVALUACION_FINAL = False` bloquea test hasta el final. |
-| `data/final/` | Salidas pesadas que no se suben al repositorio: `segmentacion/` (recortes y máscaras), `caracteristicas/` (tabla por célula), `modelos/` (modelos entrenados) e `incognita/` (resultados de `predecir_final.py`). Se regeneran con la guía de ejecución. |
+| `final/compresion/compresion.py` | Recomprime las imágenes de train con seis calidades JPEG, mide tamaño, PSNR, SSIM y ΔE, recalcula las características con las mismas máscaras y clasifica con validación cruzada por paciente (modelos entrenados con las imágenes originales). |
+| `final/compresion/resultados/` | Tamaño y pérdida de calidad de cada calidad (`calidad_imagen.csv`) y métricas de clasificación de cada método y calidad (`clasificacion.csv`) (sección 4.11). |
+| `final/main_final.py` | Integra el pipeline. Hoy cubre la partición, la segmentación, las características y la compresión; los modelos y la evaluación están pendientes de integrar. `EVALUACION_FINAL = False` bloquea test hasta el final. |
+| `data/final/` | Salidas pesadas que no se suben al repositorio: `segmentacion/` (recortes y máscaras), `caracteristicas/` (tabla por célula), `modelos/` (modelos entrenados), `compresion/` (características de cada calidad JPEG) e `incognita/` (resultados de `predecir_final.py`). Se regeneran con la guía de ejecución. |
