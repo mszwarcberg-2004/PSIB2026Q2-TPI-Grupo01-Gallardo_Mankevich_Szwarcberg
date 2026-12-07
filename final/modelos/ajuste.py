@@ -31,10 +31,9 @@
 # si conviene reducir la dimensión y hasta dónde. Al final se informa el mejor PR-AUC de cada opción de PCA.
 
 # Genera:
-#   final/modelos/resultados/ajuste_train.csv  -> una fila por búsqueda: mejor PR-AUC y parámetros elegidos
-#   final/modelos/resultados/ajuste_train.json -> los mejores parámetros, para que los lea la etapa siguiente
-#   final/modelos/resultados/ajuste_pca_train.csv
-#   final/modelos/resultados/ajuste_pca_train.json
+#   final/modelos/resultados/ajuste_pca_train.csv  -> una fila por búsqueda: mejor PR-AUC y parámetros elegidos
+#   final/modelos/resultados/ajuste_pca_train.json -> los mejores parámetros, para que los lea la etapa siguiente
+
 import json
 import warnings
 
@@ -232,16 +231,6 @@ def ajustar():
             print(f"  {fila['conjunto']:9s} {fila['modelo']:15s} "
                   f"{previo:.3f} -> {fila['PR-AUC']:.3f}  ({fila['PR-AUC'] - previo:+.3f})")
     
-    # ¿Sirvió el PCA? Se compara contra el ajuste sin PCA hecho antes (ajuste_train.csv), si existe.
-    ruta_sin_pca = CARPETA_RESULTADOS / "ajuste_train.csv"
-    if ruta_sin_pca.is_file():
-        sin_pca = pd.read_csv(ruta_sin_pca).set_index(["conjunto", "modelo"])["PR-AUC"]
-        print("\nContra el ajuste sin PCA:")
-        for _, fila in resultados.iterrows():
-            previo = sin_pca.get((fila["conjunto"], fila["modelo"]), np.nan)
-            print(f"  {fila['conjunto']:9s} {fila['modelo']:15s} "
-                  f"{previo:.3f} -> {fila['PR-AUC']:.3f}  ({fila['PR-AUC'] - previo:+.3f})")
-            
     # ¿Sumó la wavelet, ya con los hiperparámetros ajustados?
     print("\n¿Suma la wavelet con los parámetros ajustados?")
     for nombre_modelo in MODELOS:

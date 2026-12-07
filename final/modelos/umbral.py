@@ -24,8 +24,8 @@
 # ajuste.py para cada modelo. Si ese ajuste decidió no reducir, el paso de PCA queda como "passthrough".
 
 # Genera:
-#   final/modelos/resultados/umbral_train.csv  -> el umbral elegido de cada modelo y sus métricas
-#   final/modelos/resultados/curva_pr_train.csv -> precisión y sensibilidad a lo largo de los umbrales (para la figura)
+#   final/modelos/resultados/umbral_pca_train.csv  -> el umbral elegido de cada modelo y sus métricas
+#   final/modelos/resultados/curva_pr_pca_train.csv -> precisión y sensibilidad a lo largo de los umbrales (para la figura)
 
 
 import json
@@ -88,6 +88,17 @@ def mejor_conjunto(nombre_modelo, ajuste):
     elegido = busquedas[conjunto]
 
     return conjunto, elegido["parametros"], elegido.get("n_componentes"), elegido["pr_auc"]
+
+
+# Función configuracion: lo que define al modelo final de un modelo, leído del ajuste.
+# La usan evaluar.py y guardar.py, que necesitan rearmar exactamente el mismo pipeline que se midió acá.
+# Devuelve el nombre del conjunto de características, los hiperparámetros y la cantidad de componentes del PCA
+# (None si ese modelo no reduce). Cada modelo tiene su propio conjunto, así que hay que pedirla por modelo.
+def configuracion(nombre_modelo):
+
+    conjunto, parametros, n_componentes, _ = mejor_conjunto(nombre_modelo, cargar_ajuste())
+
+    return conjunto, parametros, n_componentes
 
 
 # Función puntajes_validacion: devuelve el puntaje de cada célula, dado por un modelo que no vio a su paciente.

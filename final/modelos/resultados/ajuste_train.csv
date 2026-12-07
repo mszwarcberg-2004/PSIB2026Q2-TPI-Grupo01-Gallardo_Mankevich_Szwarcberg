@@ -1,5 +1,0 @@
-conjunto,modelo,PR-AUC,PR-AUC desvío,parámetros
-tp+haar,Random Forest,0.8251543406784954,0.11021908492899647,"{""n_estimators"": 600, ""min_samples_leaf"": 5, ""max_features"": ""sqrt"", ""max_depth"": 30, ""class_weight"": ""balanced""}"
-tp,Random Forest,0.8091466428976648,0.1325502251827204,"{""n_estimators"": 800, ""min_samples_leaf"": 2, ""max_features"": ""log2"", ""max_depth"": 30, ""class_weight"": null}"
-tp+haar,SVM,0.767911943252176,0.15438076988733448,"{""kernel"": ""rbf"", ""gamma"": ""scale"", ""class_weight"": null, ""C"": 0.1}"
-tp,SVM,0.764183148382285,0.171790558330385,"{""kernel"": ""rbf"", ""gamma"": ""scale"", ""class_weight"": null, ""C"": 0.1}"
