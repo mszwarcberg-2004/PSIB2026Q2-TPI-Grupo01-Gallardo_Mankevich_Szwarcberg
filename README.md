@@ -1,5 +1,7 @@
 # PSIB2026Q2-TPI-Grupo01-Gallardo_Mankevich_Szwarcberg
 
+> **Trabajo final.** Este repositorio contiene el trabajo práctico de imágenes y su extensión para el examen final, que reemplaza la regla de clasificación por modelos de aprendizaje automático y amplía la muestra de 8 a 33 pacientes. El código del final está en [`final/`](final/), con su propio [README](final/README.md). Lo que sigue es el README del trabajo práctico previo, cuyo código se reutiliza sin modificaciones.
+
 **Detección de eritrocitos parasitados por malaria en frotis sanguíneos: segmentación de eritrocitos, características de textura y color, clasificación y cálculo de la parasitemia.**
 
 El algoritmo recibe una imagen de microscopio de un frotis fino teñido con Giemsa y:
